@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+	<key>Label</key><string>com.skeuse.schelper10</string>
+	<key>MachServices</key><dict><key>com.skeuse.schelper10</key><true/></dict>
+	<key>ProgramArguments</key><array><string>/usr/libexec/skeuse_cc_launch</string><string>/usr/libexec/skeuse_schelper10</string></array>
+	<key>StandardErrorPath</key><string>/var/tmp/schelper10.out</string>
+</dict></plist>
