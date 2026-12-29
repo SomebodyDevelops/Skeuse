@@ -6,8 +6,10 @@ PATH=/bin:/usr/bin:/sbin:/usr/sbin
 J=${SBRELOAD_JOB:-com.apple.SpringBoard}
 P=/System/Library/LaunchDaemons/com.apple.SpringBoard.plist
 pid() { launchctl list "$J" 2>/dev/null | sed -n 's/.*"PID" = \([0-9][0-9]*\);.*/\1/p'; }
+# The app that called this closes with the home screen. Ignore the signals before going to the background: Melder runs this on its own
+# terminal, which hangs up as soon as this script ends, and that killed the part below before it had done anything.
+trap '' HUP TERM INT PIPE
 (
-    trap '' HUP TERM INT PIPE   # the app that called this closes with the home screen
     [ -n "$SBRELOAD_JOB" ] || launchctl list "$J" >/dev/null 2>&1 || launchctl load "$P"
     old=$(pid); [ -z "$old" ] || launchctl stop "$J"
     i=0
