@@ -26,6 +26,7 @@ The page's hash in the cache signature is not updated. The worker patches from S
 ## Test
 
 `worker_stack_test` (three bursts of 10 workers), regions tagged as stacks: 22, 40, 58 without the fix; 4, 4, 4 with it (applied inside the test
-program). NOT YET TESTED: the patched cache after a boot, and `spd` with it.
+program). After a boot with the patched cache: 4, 4, 4 without help from the program, 5 of 5
+launchd notification events arrived, and every `spd` call answered within 0.04 s. Not yet checked: many hours of use.
 
 `libsp` still has no time limit, so any other reason for `UserEventAgent` to stop would hang its callers again.

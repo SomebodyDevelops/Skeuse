@@ -9,8 +9,8 @@ This needs macOS with Xcode, plus numpy and capstone for Python. The kernel is `
 `tools/port_kernel_n51_ui.py`. The boot is tethered: `boot/build_diskboot.py`, `boot/sepimage.py`, `boot/boot-ui.sh`.
 
 Working on the one phone tested (2026-12-29): touch, Wi-Fi, sound, GPU, both cameras, video recording and playback, motion, Touch ID service,
-lock sound, app installs, activation, and with `--cellular` calls, texts and LTE. NOT YET TESTED after a restart: the worker fix (`worker-stacks.md`)
-and the current SIM prompt. Maps and Safari fixes are installed but not confirmed. A system made by these scripts from start to finish has not
+lock sound, app installs, activation, and with `--cellular` calls, texts and LTE. The worker fix (`worker-stacks.md`)
+and the SIM prompt were confirmed after a restart. Maps and Safari fixes are installed but not confirmed. A system made by these scripts from start to finish has not
 been booted: its files were compared with that phone, where most changes had been made by hand.
 
 - `system/`, `motion/`, `audio/`, `maps/`, `video/`, `camera/`, `cellular/`: what the 5s needs, each explained at the top of its source.
