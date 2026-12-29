@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/sysctl.h>
 #include <strings.h>
 #include <unistd.h>
 #include <errno.h>
@@ -1170,7 +1171,11 @@ static void patch_cg_srgb_colorspace_table(void *h_cg) {
 
     /* iOS 10.2.1 DSC64 CoreGraphics: CGColorSpaceCreateWithName @ 0x182b9a6d8,
      * name->creator CFDictionary slot @ 0x1a6d97500 (delta +0x241fce28). */
-    uintptr_t dict_slot_addr = (uintptr_t)cs_with_name + (uintptr_t)(0x1a6d97500ull - 0x182b9a6d8ull);
+    uintptr_t slot = 0x1a6d97500ull;
+    char machine[32] = ""; size_t mlen = sizeof machine;
+    if (sysctlbyname("hw.machine", machine, &mlen, NULL, 0) == 0 && !strncmp(machine, "iPhone6,", 8))
+        slot = 0x1a6df1500ull;                    /* the 5s's cache: same function address, other slot */
+    uintptr_t dict_slot_addr = (uintptr_t)cs_with_name + (slot - 0x182b9a6d8ull);
     CFDictionaryRef *dict_slot = (CFDictionaryRef *)dict_slot_addr;
     CFDictionaryRef orig_dict = *dict_slot;
     if (!orig_dict || CFGetTypeID((CFTypeRef)orig_dict) != CFDictionaryGetTypeID()) return;
@@ -2562,7 +2567,7 @@ int main(int argc, char **argv) {
 
     while (!g_stop) {
         void *pool = g_wk.poolPush ? g_wk.poolPush() : NULL;
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.050, false);
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1.0, false);   /* sources still wake it at once; 0.05 meant ~190 idle wakeups a second */
         if (pool && g_wk.poolPop) g_wk.poolPop(pool);
     }
 
