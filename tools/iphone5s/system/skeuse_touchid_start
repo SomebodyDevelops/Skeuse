@@ -1,0 +1,5 @@
+#!/bin/sh
+# iPhone 5s: the Secure Enclave is started over USB late in the boot, so wait for it before touching the sensor.
+until [ "$(launchctl getenv SKEUSE_SEP_STARTED)" = 1 ]; do sleep 2; done
+sleep 3
+exec /usr/libexec/skeuse_xpc6launch /usr/libexec/skeuse_touchidd

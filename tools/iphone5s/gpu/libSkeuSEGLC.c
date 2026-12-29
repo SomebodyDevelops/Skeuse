@@ -87,3 +87,34 @@ __attribute__((constructor)) static void flush_init(void) {
         syslog(5, "skeuse_glc: glFlush before SwapBegin on (next %#x, slide %#x)", (u32)g_begin, slide); return;
     }
 }
+
+/* ---- shader cache locks (backboardd only) ----
+ * iOS 10's libGLProgrammability keeps its cache files locked for as long as an app runs. iOS 6 kills an app that is suspended
+ * while it holds a locked file outside its own container (0xdead10cc), so every GL app in /Applications (Cydia, Veteris...)
+ * died in the background. Each app has its own shader cache, so nobody waits for that lock: leave those files out of the check. */
+static void *(*g_locked)(void *, void *);
+static void *w_locked(void *self, void *cmd) {
+    void *s = g_locked(self, cmd);
+    void *(*getsel)(const char *) = dlsym(ANY, "sel_registerName"), *(*getcls)(const char *) = dlsym(ANY, "objc_getClass");
+    void *(*m1)(void *, void *, void *) = (void *)g_msg; u32 (*mu)(void *, void *) = (void *)g_msg;
+    void *(*mi)(void *, void *, u32) = (void *)g_msg; char *(*find)(const char *, const char *) = dlsym(ANY, "strstr");
+    if (!s || !mu(s, getsel("count"))) return s;
+    void *a = g_msg(s, getsel("allObjects")), *out = g_msg(getcls("NSMutableSet"), getsel("set"));
+    for (u32 i = 0, n = mu(a, getsel("count")); i < n; i++) {
+        void *p = mi(a, getsel("objectAtIndex:"), i); const char *c = g_msg(p, getsel("UTF8String"));
+        if (!c || !find(c, "/Library/Caches/") || !find(c, "/com.apple.opengl/")) m1(out, getsel("addObject:"), p);
+    }
+    return out;
+}
+__attribute__((constructor)) static void locks_init(void) {
+    const char *(*pn)(void) = dlsym(ANY, "getprogname"); const char *me = pn ? pn() : 0;
+    if (!me || strcmp(me, "backboardd")) return;
+    void *(*getcls)(const char *) = dlsym(ANY, "objc_getClass"), *(*getsel)(const char *) = dlsym(ANY, "sel_registerName");
+    void *(*getm)(void *, void *) = dlsym(ANY, "class_getInstanceMethod"), *(*seti)(void *, void *) = dlsym(ANY, "method_setImplementation");
+    void *c = getcls ? getcls("BKProcess") : 0, *m = c && getsel && getm ? getm(c, getsel("lockedFilePathsIgnoringAllowed")) : 0;
+    g_msg = dlsym(ANY, "objc_msgSend");
+    if (!m || !seti || !g_msg || !dlsym(ANY, "strstr")) { syslog(3, "skeuse_glc: shader cache lock check not found"); return; }
+    void *(*geti)(void *) = dlsym(ANY, "method_getImplementation"); if (!geti) return;
+    g_locked = (void *(*)(void *, void *))geti(m); seti(m, (void *)w_locked);
+    syslog(5, "skeuse_glc: shader cache locks ignored");
+}

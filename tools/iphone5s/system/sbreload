@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Restarts the home screen (used by package installers). The original unloads and loads the launchd job; a freshly loaded job waits for a
+# first start that never comes, so the phone stays on the Apple logo. Stop the job instead, and start it if it isn't back.
+PATH=/bin:/usr/bin:/sbin:/usr/sbin
+J=${SBRELOAD_JOB:-com.apple.SpringBoard}
+P=/System/Library/LaunchDaemons/com.apple.SpringBoard.plist
+pid() { launchctl list "$J" 2>/dev/null | sed -n 's/.*"PID" = \([0-9][0-9]*\);.*/\1/p'; }
+(
+    trap '' HUP TERM INT PIPE   # the app that called this closes with the home screen
+    [ -n "$SBRELOAD_JOB" ] || launchctl list "$J" >/dev/null 2>&1 || launchctl load "$P"
+    old=$(pid); [ -z "$old" ] || launchctl stop "$J"
+    i=0
+    while [ $i -lt 8 ]; do
+        i=$((i+1)); sleep 1; new=$(pid)
+        [ -z "$new" ] || [ "$new" = "$old" ] || exit 0
+    done
+    [ -n "$new" ] || launchctl start "$J"
+) >/dev/null 2>&1 </dev/null &
+exit 0
