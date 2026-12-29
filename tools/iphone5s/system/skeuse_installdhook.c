@@ -59,11 +59,13 @@ __attribute__((constructor)) static void start(void) {
     uintptr_t m = (uintptr_t)dlsym(RTLD_DEFAULT, "MSHookFunction");
     if (!m || m & 2) return;
     uint32_t *f = (uint32_t *)(m & ~1u);
-    vm_address_t pg = (vm_address_t)f & ~0x3fffu;
-    if (vm_protect(mach_task_self(), pg, 0x8000, 0, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY)) return;
+    /* Only the page of the function: a wider range can reach Substrate's __DATA, which may not become executable. The last vm_protect
+     * then fails, the code stays not executable, and installd crashes unless the load address happens to be a multiple of 16 KB. */
+    vm_address_t pg = (vm_address_t)f & ~0xfffu; vm_size_t len = (((vm_address_t)f + 8 + 0xfffu) & ~0xfffu) - pg;
+    if (vm_protect(mach_task_self(), pg, len, 0, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY)) return;
     f[0] = m & 1 ? 0xf000f8df : 0xe51ff004;  /* ldr pc, <next word> */
     f[1] = (uint32_t)(uintptr_t)hook;
-    vm_protect(mach_task_self(), pg, 0x8000, 0, VM_PROT_READ | VM_PROT_EXECUTE);
+    vm_protect(mach_task_self(), pg, len, 0, VM_PROT_READ | VM_PROT_EXECUTE);
     sys_icache_invalidate(f, 8);
     /* Substrate's loader loads every tweak that matches installd, AppSync among them. */
     dlopen("/Library/MobileSubstrate/MobileSubstrate.dylib", RTLD_NOW | RTLD_GLOBAL);
