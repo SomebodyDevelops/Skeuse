@@ -87,6 +87,7 @@ WEBD2_SITES = [(0x5AD0, "08c59952e883a472", "08c58d52a884a472"), (0x6010, "08c59
 COMPAT, NOPROTECT = "/usr/lib/libSkeuSECompat.dylib", "/usr/lib/libSkeuseNoProtect.dylib"
 INSERT = {"com.apple.mobile.installd": [NOPROTECT, "/usr/lib/skeuse_installdhook.dylib", COMPAT],
           "com.apple.geod": [COMPAT, NOPROTECT, "/usr/lib/skeuse_mapsig.dylib"],
+          "com.apple.mobile.lockbot": [COMPAT, NOPROTECT, "/usr/lib/skeuse_lockbot.dylib"],
           "com.apple.mediaserverd": [COMPAT, "/usr/lib/skeuse_camfix6.dylib", "/usr/lib/skeuse_callaudio.dylib"]}
 OSCAR = "usr/standalone/firmware/oscar"
 COLORS = "System/Library/ColorSync/Profiles"

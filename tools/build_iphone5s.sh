@@ -79,6 +79,7 @@ exe32 $D/boot/septool.c usr/libexec/septool $O/skeuse_seploader.ent.plist -I$O -
 exe32 $O/skeuse_mtwatch.c usr/libexec/skeuse_mtwatch -
 dylib32 $D/system/skeuse_noprotect.c usr/lib/libSkeuseNoProtect.dylib "" -O2
 dylib32 $D/system/skeuse_installdhook.c usr/lib/skeuse_installdhook.dylib "" -Os
+dylib32 $D/system/skeuse_lockbot.c usr/lib/skeuse_lockbot.dylib "" -Os
 dylib32 $D/system/SkeuseLockSound.c $TW/SkeuseLockSound.dylib "" -Os
 put $D/system/SkeuseLockSound.plist $TW/SkeuseLockSound.plist
 echo "== motion, sound, graphics, camera, video"
