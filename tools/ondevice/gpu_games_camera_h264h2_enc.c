@@ -60,6 +60,11 @@ static const void *p_kCFTypeDictionaryValueCallBacks;
 static CFStringRef (*p_CFStringCreateWithCString)(CFAllocatorRef, const char *, uint32_t);
 static CFDataRef (*p_CFDataCreate)(CFAllocatorRef, const uint8_t *, CFIndex);
 static CFNumberRef (*p_CFNumberCreate)(CFAllocatorRef, int, const void *);
+static uint8_t (*p_CFNumberGetValue)(CFNumberRef, int, void *);
+static unsigned long (*p_CFGetTypeID)(CFTypeRef);
+static unsigned long (*p_CFNumberGetTypeID)(void);
+static uint8_t (*p_CFEqual)(CFTypeRef, CFTypeRef);
+static const void *(*p_CFDictionaryGetValue)(CFDictionaryRef, const void *);
 static CFMutableDictionaryRef (*p_CFDictionaryCreateMutable)(CFAllocatorRef, CFIndex, const void *, const void *);
 static void (*p_CFDictionarySetValue)(CFMutableDictionaryRef, const void *, const void *);
 static const void *(*p_CFArrayGetValueAtIndex)(CFArrayRef, CFIndex);
@@ -134,6 +139,8 @@ static int resolve_symbols(void) {
     p_kCFTypeDictionaryValueCallBacks = dlsym(hCF, "kCFTypeDictionaryValueCallBacks");
     LOAD_SYM(hCF, CFStringCreateWithCString); LOAD_SYM(hCF, CFDataCreate);
     LOAD_SYM(hCF, CFNumberCreate); LOAD_SYM(hCF, CFDictionaryCreateMutable);
+    LOAD_SYM(hCF, CFNumberGetValue); LOAD_SYM(hCF, CFGetTypeID); LOAD_SYM(hCF, CFNumberGetTypeID);
+    LOAD_SYM(hCF, CFEqual); LOAD_SYM(hCF, CFDictionaryGetValue);
     LOAD_SYM(hCF, CFDictionarySetValue); LOAD_SYM(hCF, CFArrayGetValueAtIndex);
     LOAD_SYM(hCF, CFArrayGetCount); LOAD_SYM(hCF, CFRelease);
 
@@ -231,6 +238,10 @@ typedef struct {
     uint32_t frame_count;
     int vtd_fd;
     uint32_t vtd_sid;
+    uint32_t vtd_kbps;      /* what the open session was created with */
+    int32_t bitrate;        /* bits per second the app asked for, 0 = our choice */
+    int32_t key_interval;   /* most frames between two keyframes the app asked for, 0 = our choice */
+    uint32_t since_key;
 } H264Encoder;
 
 static int vtd_connect(void) {
@@ -264,6 +275,24 @@ static void vtd_close_session(H264Encoder *enc) {
         close(enc->vtd_fd);
         enc->vtd_fd = -1;
         enc->vtd_sid = 0;
+    }
+}
+
+static void vtd_open_session(H264Encoder *enc, uint32_t kbps) {
+    if (!p_CVPixelBufferGetIOSurface || !p_IOSurfaceGetID) return;
+    int fd = vtd_connect();
+    if (fd < 0) return;
+    VtdReqHdr req = { SKEUSE_VTD_MAGIC_REQ, VTD_CMD_ENC_CREATE, 0,
+                      vtd_pack_dims((uint32_t)enc->width, (uint32_t)enc->height), kbps, 0 };
+    VtdRspHdr rsp;
+    if (vtd_write_full(fd, &req, sizeof(req)) == 0 && vtd_read_full(fd, &rsp, sizeof(rsp)) == 0 &&
+        vtd_validate_rsp_hdr(&rsp) == 0 && rsp.status == 0 && rsp.session_id != 0) {
+        enc->vtd_fd = fd;
+        enc->vtd_sid = rsp.session_id;
+        enc->vtd_kbps = kbps;
+        h264log("[h264hw] HW AppleAVEH8 session #%u active (%dx%d, %u kbit/s)\n", enc->vtd_sid, enc->width, enc->height, kbps);
+    } else {
+        close(fd);
     }
 }
 
@@ -301,13 +330,32 @@ static CFStringRef h264_copy_debug_desc(void *obj) {
     (void)obj;
     return p_CFStringCreateWithCString(*p_kCFAllocatorDefault, "Skeuse H264H2 HW/SW VideoEncoder", 0x08000100);
 }
+/* Settings an app may give (AVVideoCompressionPropertiesKey). AVFoundation refuses any that copy_supported_props doesn't list, and
+ * apps that check first, such as RecordMyScreen, stop there. The profile is accepted but always Baseline, which every player reads. */
+static CFStringRef cfstr(const char *s) { return p_CFStringCreateWithCString(*p_kCFAllocatorDefault, s, 0x08000100); }
+static int key_is(CFStringRef key, const char *name) {
+    CFStringRef n = cfstr(name);
+    int same = n && key && p_CFEqual(key, n);
+    if (n) p_CFRelease(n);
+    return same;
+}
 static OSStatus h264_copy_property(void *obj, CFStringRef key, CFAllocatorRef alloc, void *valueOut) {
-    (void)obj; (void)key; (void)alloc;
-    if (valueOut) *(void **)valueOut = NULL;
-    return -12784;
+    H264Encoder *enc = (H264Encoder *)p_CMBaseObjectGetDerivedStorage(obj);
+    int32_t v = 0;
+    if (valueOut) *(const void **)valueOut = NULL;
+    if (enc && key_is(key, "AverageBitRate")) v = enc->bitrate > 0 ? enc->bitrate : (int32_t)(enc->vtd_kbps * 1000u);
+    else if (enc && key_is(key, "MaxKeyFrameInterval")) v = enc->key_interval > 0 ? enc->key_interval : 30;
+    if (v <= 0 || !valueOut) return -12784;
+    *(const void **)valueOut = p_CFNumberCreate(alloc ? alloc : *p_kCFAllocatorDefault, 3, &v);
+    return 0;
 }
 static OSStatus h264_set_property(void *obj, CFStringRef key, const void *value) {
-    (void)obj; (void)key; (void)value;
+    H264Encoder *enc = (H264Encoder *)p_CMBaseObjectGetDerivedStorage(obj);
+    int32_t v = 0;
+    if (!enc || !value || p_CFGetTypeID(value) != p_CFNumberGetTypeID()) return 0;
+    (void)p_CFNumberGetValue(value, 3, &v);
+    if (key_is(key, "AverageBitRate")) enc->bitrate = v > 0 ? v : 0;
+    else if (key_is(key, "MaxKeyFrameInterval")) enc->key_interval = v > 0 ? v : 0;
     return 0;
 }
 
@@ -324,27 +372,12 @@ static OSStatus h264_start_session(void *obj, void *session, CMVideoDimensions d
     enc->vtd_fd = -1;
     enc->vtd_sid = 0;
 
+    enc->bitrate = 0;
+    enc->key_interval = 0;
+    enc->since_key = 0;
+
     /* Try opening arm64 AppleAVEH8 hardware session first */
-    if (p_CVPixelBufferGetIOSurface && p_IOSurfaceGetID) {
-        int fd = vtd_connect();
-        if (fd >= 0) {
-            VtdReqHdr req = {
-                SKEUSE_VTD_MAGIC_REQ, VTD_CMD_ENC_CREATE, 0,
-                vtd_pack_dims((uint32_t)enc->width, (uint32_t)enc->height),
-                enc->height >= 1080 ? 17000u : enc->height >= 720 ? 10500u : 4000u, 0
-            };
-            VtdRspHdr rsp;
-            if (vtd_write_full(fd, &req, sizeof(req)) == 0 &&
-                vtd_read_full(fd, &rsp, sizeof(rsp)) == 0 &&
-                vtd_validate_rsp_hdr(&rsp) == 0 && rsp.status == 0 && rsp.session_id != 0) {
-                enc->vtd_fd = fd;
-                enc->vtd_sid = rsp.session_id;
-                h264log("[h264hw] HW AppleAVEH8 session #%u active (%dx%d)\n", enc->vtd_sid, enc->width, enc->height);
-            } else {
-                close(fd);
-            }
-        }
-    }
+    vtd_open_session(enc, enc->height >= 1080 ? 17000u : enc->height >= 720 ? 10500u : 4000u);
 
     CFMutableDictionaryRef attrs = p_CFDictionaryCreateMutable(
         *p_kCFAllocatorDefault, 0, p_kCFTypeDictionaryKeyCallBacks, p_kCFTypeDictionaryValueCallBacks);
@@ -426,6 +459,12 @@ static OSStatus emit_buffer(H264Encoder *enc, void *frame, void *fmtDesc,
 
 static int try_hw_encode(H264Encoder *enc, void *frame, void *pixelBuffer,
                          CMTime pts, CMTime dur, unsigned long *infoFlagsOut, OSStatus *err_out) {
+    /* The app sets its bit rate after the session was opened: open it again with that before the first frame. */
+    if (enc->vtd_fd >= 0 && enc->frame_count == 0 && enc->bitrate > 0) {
+        uint32_t kbps = (uint32_t)enc->bitrate / 1000u;
+        kbps = kbps < 64u ? 64u : kbps > 50000u ? 50000u : kbps;
+        if (kbps != enc->vtd_kbps) { vtd_close_session(enc); vtd_open_session(enc, kbps); }
+    }
     if (enc->vtd_fd < 0 || enc->vtd_sid == 0 || !p_CVPixelBufferGetIOSurface || !p_IOSurfaceGetID)
         return 0;
     uint32_t fmt = p_CVPixelBufferGetPixelFormatType(pixelBuffer);
@@ -437,7 +476,7 @@ static int try_hw_encode(H264Encoder *enc, void *frame, void *pixelBuffer,
     if (sid == 0) return 0;
 
     uint32_t pts_ms = (pts.timescale > 0) ? (uint32_t)((pts.value * 1000) / pts.timescale) : enc->frame_count * 33u;
-    uint32_t force_kf = (enc->frame_count == 0) ? 1u : 0u;
+    uint32_t force_kf = (enc->frame_count == 0 || (enc->key_interval > 0 && enc->since_key >= (uint32_t)enc->key_interval)) ? 1u : 0u;
     VtdReqHdr req = { SKEUSE_VTD_MAGIC_REQ, VTD_CMD_ENC_FRAME, enc->vtd_sid, sid, (pts_ms << 1) | force_kf, 0 };
     VtdRspHdr rsp;
     if (vtd_write_full(enc->vtd_fd, &req, sizeof(req)) != 0 ||
@@ -474,6 +513,7 @@ static int try_hw_encode(H264Encoder *enc, void *frame, void *pixelBuffer,
     }
 
     if (!enc->hwFmtDesc) { free(nal); return 0; }
+    enc->since_key = rsp.arg0 != 0 ? 1u : enc->since_key + 1u;
     *err_out = emit_buffer(enc, frame, enc->hwFmtDesc, nal, nal_len, rsp.arg0 != 0, pts, dur, infoFlagsOut);
     return 1;
 }
@@ -574,12 +614,41 @@ static OSStatus h264_encode_frame(void *obj, void *frame, void *pixelBuffer,
 }
 
 static OSStatus h264_complete_frames(void *obj, CMTime untilPTS) { (void)obj; (void)untilPTS; return 0; }
+static const char *const kProps[][2] = {
+    { "AverageBitRate", "Number" }, { "MaxKeyFrameInterval", "Number" }, { "ProfileLevel", "Enumeration" },
+};
 static OSStatus h264_copy_supported_props(void *obj, CFDictionaryRef *outDict) {
     (void)obj;
-    if (outDict) *outDict = p_CFDictionaryCreateMutable(*p_kCFAllocatorDefault, 0, p_kCFTypeDictionaryKeyCallBacks, p_kCFTypeDictionaryValueCallBacks);
+    if (!outDict) return 0;
+    CFMutableDictionaryRef all = p_CFDictionaryCreateMutable(*p_kCFAllocatorDefault, 0, p_kCFTypeDictionaryKeyCallBacks, p_kCFTypeDictionaryValueCallBacks);
+    CFStringRef kType = cfstr("PropertyType"), kRW = cfstr("ReadWriteStatus"), rw = cfstr("ReadWrite");
+    for (size_t i = 0; all && kType && kRW && rw && i < sizeof(kProps) / sizeof(kProps[0]); i++) {
+        CFStringRef name = cfstr(kProps[i][0]), type = cfstr(kProps[i][1]);
+        CFMutableDictionaryRef one = p_CFDictionaryCreateMutable(*p_kCFAllocatorDefault, 0, p_kCFTypeDictionaryKeyCallBacks, p_kCFTypeDictionaryValueCallBacks);
+        if (name && type && one) {
+            p_CFDictionarySetValue(one, kType, type);
+            p_CFDictionarySetValue(one, kRW, rw);
+            p_CFDictionarySetValue(all, name, one);
+        }
+        if (one) p_CFRelease(one);
+        if (type) p_CFRelease(type);
+        if (name) p_CFRelease(name);
+    }
+    if (rw) p_CFRelease(rw);
+    if (kRW) p_CFRelease(kRW);
+    if (kType) p_CFRelease(kType);
+    *outDict = all;
     return 0;
 }
-static OSStatus h264_set_properties(void *obj, CFDictionaryRef props) { (void)obj; (void)props; return 0; }
+static OSStatus h264_set_properties(void *obj, CFDictionaryRef props) {
+    for (size_t i = 0; props && i < sizeof(kProps) / sizeof(kProps[0]); i++) {
+        CFStringRef name = cfstr(kProps[i][0]);
+        const void *v = name ? p_CFDictionaryGetValue(props, name) : NULL;
+        if (v) (void)h264_set_property(obj, name, v);
+        if (name) p_CFRelease(name);
+    }
+    return 0;
+}
 static OSStatus h264_copy_serializable_props(void *obj, CFAllocatorRef alloc, CFDictionaryRef *outDict) {
     (void)obj;
     if (outDict) *outDict = p_CFDictionaryCreateMutable(alloc ? alloc : *p_kCFAllocatorDefault, 0, p_kCFTypeDictionaryKeyCallBacks, p_kCFTypeDictionaryValueCallBacks);
