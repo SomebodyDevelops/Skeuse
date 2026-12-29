@@ -96,6 +96,7 @@ static CFStringRef *p_kCVPixelBufferPixelFormatTypeKey;
 static CFStringRef *p_kCVPixelBufferWidthKey;
 static CFStringRef *p_kCVPixelBufferHeightKey;
 static CFStringRef *p_kCVPixelBufferIOSurfacePropertiesKey;
+static CFStringRef *p_kCVPixelBufferBytesPerRowAlignmentKey, *p_kCVPixelBufferPlaneAlignmentKey;
 static CFStringRef *p_kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms;
 static CFStringRef *p_kCMSampleAttachmentKey_NotSync;
 
@@ -109,7 +110,7 @@ static void h264log(const char *fmt, ...) {
     va_end(ap);
     if (n <= 0) return;
     if (n >= (int)sizeof(buf)) n = (int)sizeof(buf) - 1;
-    int fd = open("/var/log/skeuse_h264enc.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
+    int fd = open("/private/var/tmp/skeuse_h264enc.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (fd >= 0) { (void)write(fd, buf, (size_t)n); close(fd); }
 }
 
@@ -151,6 +152,8 @@ static int resolve_symbols(void) {
     LOAD_SYM(hCV, kCVPixelBufferHeightKey);
     p_CVPixelBufferGetIOSurface = dlsym(hCV, "CVPixelBufferGetIOSurface");
     p_kCVPixelBufferIOSurfacePropertiesKey = dlsym(hCV, "kCVPixelBufferIOSurfacePropertiesKey");
+    p_kCVPixelBufferBytesPerRowAlignmentKey = dlsym(hCV, "kCVPixelBufferBytesPerRowAlignmentKey");
+    p_kCVPixelBufferPlaneAlignmentKey = dlsym(hCV, "kCVPixelBufferPlaneAlignmentKey");
     if (hIO) {
         p_IOSurfaceGetID = dlsym(hIO, "IOSurfaceGetID");
         p_kIOSurfaceIsGlobal = dlsym(hIO, "kIOSurfaceIsGlobal");
@@ -327,7 +330,8 @@ static OSStatus h264_start_session(void *obj, void *session, CMVideoDimensions d
         if (fd >= 0) {
             VtdReqHdr req = {
                 SKEUSE_VTD_MAGIC_REQ, VTD_CMD_ENC_CREATE, 0,
-                vtd_pack_dims((uint32_t)enc->width, (uint32_t)enc->height), 4000u, 0
+                vtd_pack_dims((uint32_t)enc->width, (uint32_t)enc->height),
+                enc->height >= 1080 ? 17000u : enc->height >= 720 ? 10500u : 4000u, 0
             };
             VtdRspHdr rsp;
             if (vtd_write_full(fd, &req, sizeof(req)) == 0 &&
@@ -343,7 +347,7 @@ static OSStatus h264_start_session(void *obj, void *session, CMVideoDimensions d
     }
 
     CFMutableDictionaryRef attrs = p_CFDictionaryCreateMutable(
-        *p_kCFAllocatorDefault, 4, p_kCFTypeDictionaryKeyCallBacks, p_kCFTypeDictionaryValueCallBacks);
+        *p_kCFAllocatorDefault, 0, p_kCFTypeDictionaryKeyCallBacks, p_kCFTypeDictionaryValueCallBacks);
     if (attrs) {
         uint32_t fmt = (enc->vtd_fd >= 0) ? 0x34323076u /* '420v' */ : 0x42475241u /* 'BGRA' */;
         CFNumberRef nFmt = p_CFNumberCreate(*p_kCFAllocatorDefault, 3, &fmt);
@@ -355,6 +359,15 @@ static OSStatus h264_start_session(void *obj, void *session, CMVideoDimensions d
         if (enc->vtd_fd >= 0 && p_kCVPixelBufferIOSurfacePropertiesKey && p_kIOSurfaceIsGlobal) {
             CFMutableDictionaryRef ioP = p_CFDictionaryCreateMutable(
                 *p_kCFAllocatorDefault, 1, p_kCFTypeDictionaryKeyCallBacks, p_kCFTypeDictionaryValueCallBacks);
+            /* The encoder chip refuses planes that don't start on a 64-byte boundary; iOS 6's default is 16. */
+            int32_t align = 64;
+            CFNumberRef nA = p_CFNumberCreate(*p_kCFAllocatorDefault, 3, &align);
+            if (nA) {
+                CFStringRef *k1 = p_kCVPixelBufferBytesPerRowAlignmentKey, *k2 = p_kCVPixelBufferPlaneAlignmentKey;
+                if (k1) p_CFDictionarySetValue(attrs, *k1, nA);
+                if (k2) p_CFDictionarySetValue(attrs, *k2, nA);
+                p_CFRelease(nA);
+            }
             if (ioP) {
                 p_CFDictionarySetValue(ioP, *p_kIOSurfaceIsGlobal, *p_kCFBooleanTrue);
                 p_CFDictionarySetValue(attrs, *p_kCVPixelBufferIOSurfacePropertiesKey, ioP);

@@ -18,6 +18,7 @@
 
 /* gpu_games_camera_vtd.c — 64-bit arm64 Hardware H.264 VideoToolbox Daemon (AppleAVEH8 / AppleD5500)
  * Built, NOT verified on device (Round 21B Area F: gpu_games_camera). */
+#include <mach/mach.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -156,6 +157,59 @@ static struct {
 
 #define SYM(h, f) do { A.f = dlsym(h, #f); if (!A.f) { LOG("missing symbol %s", #f); return -1; } } while (0)
 
+/* The kernel's 'iosurf_planes' patch answers every process with iOS 6's plane table: 0x28 bytes per plane, 8 of them an address
+ * first. iOS 10's IOSurface expects 0x1c-byte entries. It copies each answer (create, lookup, every lock) with one memmove/memcpy
+ * stub, so point that stub at a function that repacks the table before copying. */
+static void *(*g_real_copy)(void *, const void *, size_t);
+static void *copy_surface_info(void *dst, const void *src, size_t n) {
+    uint8_t *o = (uint8_t *)src;
+    if (n >= 0x48 + 0x1c && n <= 0x3c8) {
+        uint32_t planes = *(uint32_t *)(o + 0x30);
+        if (planes >= 1 && planes <= 4 && n == 0x3c8 - (32 - planes) * 0x1c && *(uint64_t *)(o + 8) != 0 &&
+            *(uint64_t *)(o + 0x48) == *(uint64_t *)(o + 8))
+            for (uint32_t i = 0; i < planes; i++) memmove(o + 0x48 + i * 0x1c, o + 0x48 + i * 0x28 + 8, 0x1c);
+    }
+    return g_real_copy(dst, src, n);
+}
+
+static int hook_surface_info(void *hIO) {
+    const uint32_t *c = dlsym(hIO, "IOSurfaceClientLock");
+    if (!c) { LOG("no IOSurfaceClientLock"); return -1; }
+    c += 0xac / 4; /* bl <copy stub> */
+    if ((c[0] & 0xfc000000u) != 0x94000000u) { LOG("IOSurface: unexpected code %08x", c[0]); return -1; }
+    c += (int32_t)(c[0] << 6) >> 6;
+    if ((c[0] & 0x9f000000u) != 0x90000000u || (c[1] & 0xffc00000u) != 0xf9400000u || (c[2] & 0xfffffc1fu) != 0xd61f0000u) {
+        LOG("IOSurface: unexpected stub %08x %08x %08x", c[0], c[1], c[2]);
+        return -1;
+    }
+    int64_t pages = ((int64_t)(((uint64_t)((c[0] >> 5) & 0x7ffff) << 2 | ((c[0] >> 29) & 3)) << 43)) >> 43;
+    void **slot = (void **)(((uint64_t)c & ~0xfffull) + (uint64_t)(pages * 4096) + ((c[1] >> 10) & 0xfff) * 8);
+    kern_return_t kr = vm_protect(mach_task_self(), (vm_address_t)slot & ~(vm_address_t)0x3fff, 0x4000, FALSE,
+                                  VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
+    if (kr != 0) { LOG("vm_protect: %d", kr); return -1; }
+    /* Resolve it ourselves: the slot may still hold the lazy binder. */
+    g_real_copy = (void *(*)(void *, const void *, size_t))memmove;
+    *slot = (void *)copy_surface_info;
+    return 0;
+}
+
+/* VideoToolbox encodes in this process only if CoreMedia thinks it is mediaserverd; otherwise it asks iOS 10's server,
+ * which iOS 6 does not have. FigServer_IsServerProcess is 'adrp; ldrb/ldr; ret' on one flag: set it. */
+static int become_media_server(void *hCM) {
+    int (*is_server)(void) = dlsym(hCM, "FigServer_IsServerProcess");
+    if (!is_server) { LOG("no FigServer_IsServerProcess"); return -1; }
+    if (is_server()) return 0;
+    const uint32_t *c = (const uint32_t *)is_server;
+    if ((c[0] & 0x9f000000u) != 0x90000000u) { LOG("unexpected code %08x %08x", c[0], c[1]); return -1; }
+    int64_t pages = ((int64_t)(((uint64_t)((c[0] >> 5) & 0x7ffff) << 2 | ((c[0] >> 29) & 3)) << 43)) >> 43;
+    uint8_t *flag = (uint8_t *)(((uint64_t)c & ~0xfffull) + (uint64_t)(pages * 4096));
+    if ((c[1] & 0xffc00000u) == 0x39400000u)      flag += (c[1] >> 10) & 0xfff;
+    else if ((c[1] & 0xffc00000u) == 0xb9400000u) flag += ((c[1] >> 10) & 0xfff) * 4;
+    else { LOG("unexpected code %08x %08x", c[0], c[1]); return -1; }
+    *flag = 1;
+    return is_server() ? 0 : -1;
+}
+
 static int load_frameworks(void) {
     void *hCF = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD_NOW);
     void *hVT = dlopen("/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox", RTLD_NOW);
@@ -167,6 +221,7 @@ static int load_frameworks(void) {
         return -1;
     }
 
+    if (become_media_server(hCM) != 0 || hook_surface_info(hIO) != 0) return -1;
     SYM(hCF, kCFAllocatorDefault); SYM(hCF, kCFAllocatorNull);
     SYM(hCF, kCFBooleanTrue); SYM(hCF, kCFBooleanFalse);
     A.kCFTypeDictionaryKeyCallBacks = dlsym(hCF, "kCFTypeDictionaryKeyCallBacks");
@@ -220,7 +275,7 @@ static int load_frameworks(void) {
 
 /* ---------------- Per-Session State ---------------- */
 #define MAX_SESSIONS  16
-#define MAX_HELD_SURF 16
+#define MAX_HELD_SURF 4
 
 typedef struct {
     int in_use;
@@ -330,9 +385,10 @@ static void dec_output_cb(void *refCon, void *sourceFrameRefCon, OSStatus status
     for (int i = 0; i < MAX_HELD_SURF; i++) {
         if (s->held[i].pb == NULL) { slot = i; break; }
     }
-    if (slot < 0) {
-        slot = 0;
+    if (slot < 0) { /* full: drop the oldest, keep the rest in order */
         A.CFRelease(s->held[0].pb);
+        memmove(&s->held[0], &s->held[1], sizeof(s->held[0]) * (MAX_HELD_SURF - 1));
+        slot = MAX_HELD_SURF - 1;
     }
     A.CFRetain(imageBuffer);
     s->held[slot].surf_id = sid;
@@ -524,11 +580,12 @@ static int handle_one(int fd) {
         VtdSession *s = find_session(h.session_id, 1);
         if (!s) { rc = send_rsp(fd, -12902, h.session_id, 0, 0, NULL, 0, NULL, 0); break; }
         void *surf = A.IOSurfaceLookup(h.arg0);
-        if (!surf) { rc = send_rsp(fd, -12902, h.session_id, 0, 0, NULL, 0, NULL, 0); break; }
+        if (!surf) { LOG("no surface %u", h.arg0); rc = send_rsp(fd, -12902, h.session_id, 0, 0, NULL, 0, NULL, 0); break; }
         void *pb = NULL;
         OSStatus err = A.CVPixelBufferCreateWithIOSurface(*A.kCFAllocatorDefault, surf, NULL, &pb);
         A.CFRelease(surf);
         if (err != 0 || !pb) {
+            LOG("no pixel buffer for surface %u: %d", h.arg0, (int)err);
             rc = send_rsp(fd, err ? err : -12902, h.session_id, 0, 0, NULL, 0, NULL, 0);
             break;
         }
@@ -555,6 +612,8 @@ static int handle_one(int fd) {
             rc = send_rsp(fd, 0, s->id, s->enc_keyframe, s->enc_avcc_len,
                           s->enc_avcc, s->enc_avcc_len, s->enc_nal, s->enc_nal_len);
         } else {
+            LOG("frame not encoded: call %d, callback %d status %d, %zu bytes", (int)err, s->enc_got_frame, (int)s->enc_status,
+                (size_t)s->enc_nal_len);
             rc = send_rsp(fd, err ? err : s->enc_status, s->id, 0, 0, NULL, 0, NULL, 0);
         }
         pthread_mutex_unlock(&s->lock);

@@ -778,6 +778,7 @@ typedef struct H6Stream {
     volatile int         running;
     volatile int         still_pending;
     uint32_t             frame_count;
+    uint64_t             first_frame, last_frame; /* host time, for the average rate */
     bool                 focus_window_changed;
     unsigned             focus_frames;
     unsigned             settle_frames;
@@ -1454,6 +1455,8 @@ static void on_frame_done(void *refcon, kern_return_t result, void **args, uint3
             }
         }
     }
+    st->last_frame = mach_absolute_time();
+    if (!st->frame_count) st->first_frame = st->last_frame;
     st->frame_count++;
     if (st->still_count && st->frame_count % 30 == 0)
         h6log("[h6isp] after still frame=%u preview=%d\n", st->frame_count, (int)p_CMBufferQueueGetBufferCount(st->preview_queue));
@@ -1884,6 +1887,16 @@ static OSStatus h6_stream_start(FigCaptureStreamRef streamRef) {
                     st->rear_target = bias[3];
             }
         }
+#ifdef SKEUSE_5S
+        /* In dim light auto exposure drops both cameras to 15 fps. Hold 30 (8.8 fixed point): 0x0208 = AE maximum
+         * frame rate, 0x020a = AE minimum. Dim scenes get more gain instead of a longer exposure. */
+        if (st->ae_enabled) {
+            uint32_t fps[4] = {0, 0x0208, st->channel, 30 * 256};
+            isp_send_cmd(dev->conn, fps, sizeof(fps), "MaxFrameRate30");
+            uint32_t low[4] = {0, 0x020a, st->channel, 30 * 256};
+            isp_send_cmd(dev->conn, low, sizeof(low), "MinFrameRate30");
+        }
+#endif
         if (st->awb_enabled) {
             struct __attribute__((packed)) { uint32_t r; uint16_t op, pad; uint32_t ch; }
                 c300 = {0, 0x0300, 0, st->channel};
@@ -1943,6 +1956,11 @@ static OSStatus h6_stream_stop(FigCaptureStreamRef streamRef) {
     }
     st->running = 0;
     st->still_pending = 0;
+    {
+        uint32_t ms = (uint32_t)(p_FigHostTimeToNanoseconds(st->last_frame - st->first_frame) >> 10) / 977u; /* no 64-bit division helper */
+        if (st->frame_count > 1 && ms)
+            h6log("[h6isp] ch=%u average %u.%u fps\n", st->channel, (st->frame_count - 1) * 1000 / ms, (st->frame_count - 1) * 10000 / ms % 10);
+    }
     pthread_mutex_unlock(&st->lock);
 
     /* StopCamera + SensorPower off outside st->lock to avoid callback deadlock */
