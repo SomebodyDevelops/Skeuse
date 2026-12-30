@@ -248,6 +248,7 @@ def main():
         os.execv("/bin/bash", ["bash", os.path.join(HERE, "flash_skeuse_5s.sh")] + (["--no-cellular"] if a.no_cellular else []))
     if not os.path.exists(os.path.join(WORK, "boot5s", "boot-ui.sh")):
         stop("no boot files: run install_5s.py build")
+    shutil.copy2(os.path.join(FIVE, "boot", "boot-ui.sh"), os.path.join(WORK, "boot5s"))   # fixes arrive with git pull, without a new build
     os.environ["LEGACY_DIR"] = legacy(a.legacy)[0]
     os.execv("/bin/bash", ["bash", os.path.join(WORK, "boot5s", "boot-ui.sh"), "boot"])
 

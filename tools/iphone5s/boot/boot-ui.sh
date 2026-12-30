@@ -31,7 +31,7 @@ for c in script nc perl python3; do have $c || stop "missing the $c command"; do
 [[ -f "$FW" && "$(sha1sum < "$FW" | cut -c1-40)" == ee02aa8723a04aa323abdc4fc7d9d24c33907ea2 ]] || stop "no iPhone 5s 10.3.3 security chip firmware at $FW (or set SEP_FIRMWARE)"
 [[ -s "$BM" ]] || stop "no iPhone 5s 10.3.3 BuildManifest at $BM (or set BUILD_MANIFEST)"
 [[ "$1" != check ]] || { echo "Files and tools are fine. Nothing was sent anywhere."; exit 0; }
-q() { timeout 6 "$IR" -q 2>/dev/null | awk -F': ' -v k="$1" '$1==k{print $2}'; }
+q() { timeout 6 "$IR" -q 2>/dev/null | awk -F': ' -v k="$1" '$1==k{sub(/ .*/, "", $2); print $2}'; }   # newer versions print "ECID: 0x1a (26)"
 send() { timeout 120 "$IR" "$@" >/dev/null || stop "sending failed: ${*##*/}"; }
 ph() { ssh -i phone-key -o IdentitiesOnly=yes -p "$PORT" -o HostKeyAlias=ios6-5s -o UserKnownHostsFile="$here/known_hosts" \
     -o StrictHostKeyChecking="$hostkey" -o BatchMode=yes -o ConnectTimeout=6 -o ServerAliveInterval=10 -o LogLevel=ERROR \
