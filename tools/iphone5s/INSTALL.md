@@ -1,7 +1,7 @@
 # iOS 6.1.4 on an iPhone 5s: installing
 
-**Experimental.** Everything here was used on one phone. That phone was set up by hand; this installer makes the same system, but a phone
-set up by the installer has not been started yet. If it goes wrong you restore iOS 12 (below), so only use a phone you can erase.
+**Experimental.** Two phones run this: one was set up by hand, and one went from iOS 12 to iOS 6 with this installer. If it goes wrong you
+restore iOS 12 (below), so only use a phone you can erase.
 
 ## Before you start
 
@@ -17,8 +17,9 @@ set up by the installer has not been started yet. If it goes wrong you restore i
 - [Legacy iOS Kit](https://github.com/LukeZGD/Legacy-iOS-Kit) in `~/Legacy-iOS-Kit`, opened once so that it has set itself up.
 - Python 3.8 or newer and git. On a Mac: `xcode-select --install`. Xcode itself is not needed.
 
-Step 1 was tested completely on Linux, step 2 only against a simulated phone. On macOS only parts were tested.
-That iOS 12's own modem files start the modem is expected (the first phone uses the same version, 10.80.02), but not tried yet.
+All three steps have worked on a real phone, with the window, on a 2013 iMac with macOS 10.15 (Catalina). On Linux, step 1 was tested
+completely and step 3 on a real phone, but step 2 only against a simulated phone. Not confirmed yet: calls, texts and mobile data on a phone
+set up by this installer, so with the modem files from its own iOS 12 (the first phone uses the same version, 10.80.02).
 
 ## The window
 
@@ -31,8 +32,8 @@ iOS 6 with "Boot my phone". `launch.sh --demo` shows all of it with a pretend ph
 USER@COMPUTER:FOLDER` only starts iOS 6, on a phone that is plugged into another computer with the start files in FOLDER. If the computer has no Python with Tk 8.6, it
 downloads one (about 25 MB, checked) into `work/python`. The logs in `work/logs` leave out the numbers that identify the phone.
 
-The window looks and works like [Skeuse Manager](https://github.com/KiwiOnGit/SkeuseManager), on which it is based. "Boot my phone"
-has started a real phone; installing was tested with a simulated one only. The rest of this page is for the terminal, and explains what the window does.
+The window looks and works like [Skeuse Manager](https://github.com/KiwiOnGit/SkeuseManager), on which it is based. It has
+installed and started iOS 6 on a real phone. The rest of this page is for the terminal, and explains what the window does.
 
 ## 1. Make the files (no phone needed)
 
@@ -82,7 +83,7 @@ over SSH, run `passwd` and `passwd mobile`.
 
 ## Updating from an earlier version of this installer
 
-`git pull`, then `build` again. A phone that already runs iOS 6 from version 1 has no saved modem files: for calls, restore iOS 12 and install
+`git pull`. Fixes for starting the phone work right away; for changes to iOS 6 itself, `build` and install again. A phone that already runs iOS 6 from version 1 has no saved modem files: for calls, restore iOS 12 and install
 again.
 
 ## Back to iOS 12
@@ -91,6 +92,7 @@ DFU mode, then restore in Finder or iTunes, or with Legacy iOS Kit. Apple still 
 
 ## If something fails
 
+- "iBEC gave no security chip nonce": an old copy of this installer with a new Legacy iOS Kit. `git pull`, then start again; no new install.
 - `boot` says a file or tool is missing: `work/boot5s/boot-ui.sh check` names it.
 - Finder or iTunes offers to restore whenever the phone is in DFU mode: cancel, and close it.
 - iOS 6 started but the home screen does not appear: leave the cable in and run `work/boot5s/boot-ui.sh finish`.
