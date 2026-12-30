@@ -93,6 +93,9 @@ TTY = ("import fcntl,os,sys,termios; os.setsid(); fcntl.ioctl(0,termios.TIOCSCTT
        "os.execvp(sys.argv[2],sys.argv[2:])")
 
 
+CURL = re.compile(r"^\s*(\d{1,3})\s+[\d.]+[kMGT]?\s")   # a line of curl's progress table
+
+
 def ask(cmd, timeout, env=None):
     """What a short command prints, or '' when it fails to answer."""
     env = env or environment()
@@ -149,8 +152,12 @@ class Proc:
                 if buf != seen:
                     seen, idle = buf, time.time()
                 elif time.time() - idle > 0.6:
-                    text, buf, seen = buf.decode("utf-8", "replace"), b"", None
-                    on_prompt(re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text).strip())
+                    raw, buf, seen = buf, b"", None
+                    text = raw.decode("utf-8", "replace")
+                    if CURL.match(text):     # curl ends its progress line only when it writes the next one, a second later
+                        self._line(raw, on_line)
+                    else:
+                        on_prompt(re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text).strip())
         self._line(buf, on_line)
         self.close()
         return self.p.wait()
@@ -468,9 +475,11 @@ class Pipeline(threading.Thread):
                 name[0] = m.group(1)
                 self.ui.progress(None, s[0].upper() + s[1:] + "...")
                 return
-            m = re.match(r"^\s*(\d{1,3})\s+[\d.]+[kMG]?\s", s)
+            m = CURL.match(s)
             if m and name[0]:
-                self.ui.progress(int(m.group(1)), f"Downloading {name[0]}")
+                f = s.split()
+                left = f", {f[10]} left" if len(f) == 12 and f[10][0].isdigit() else ""
+                self.ui.progress(int(m.group(1)), f"Downloading {name[0]}{left}")
                 return
             m = re.match(r"\s*root: (\d+) of (\d+)", s)
             if m:
