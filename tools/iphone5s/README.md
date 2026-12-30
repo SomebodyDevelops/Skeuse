@@ -1,6 +1,6 @@
 # iPhone 5s (iPhone6,1, N51AP, A7) port: working files
 
-To put it on a phone, see [INSTALL.md](INSTALL.md): `tools/install_5s.py` does everything from Apple's two firmware files.
+To put it on a phone, see [INSTALL.md](INSTALL.md): `tools/install_5s.py` does everything from Apple's two firmware files. [gui](gui) is a window for it.
 
 ## Building a system
 

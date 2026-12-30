@@ -20,6 +20,20 @@ set up by the installer has not been started yet. If it goes wrong you restore i
 Step 1 was tested completely on Linux, step 2 only against a simulated phone. On macOS only parts were tested.
 That iOS 12's own modem files start the modem is expected (the first phone uses the same version, 10.80.02), but not tried yet.
 
+## The window
+
+    git clone -b iphone5s-fixes <address of this repository> skeuse-5s
+    skeuse-5s/tools/iphone5s/gui/launch.sh
+
+On a Mac you can also open `Skeuse 5s.app` in `tools/iphone5s/gui`. It does steps 1 to 3 below with buttons: it gets Legacy iOS Kit if it
+is missing, starts the SSH ramdisk, counts the seconds for DFU mode, says when to replug the cable, asks before it erases, and later starts
+iOS 6 with "Boot my phone". `launch.sh --demo` shows all of it with a pretend phone. `launch.sh --ssh
+USER@COMPUTER:FOLDER` only starts iOS 6, on a phone that is plugged into another computer with the start files in FOLDER. If the computer has no Python with Tk 8.6, it
+downloads one (about 25 MB, checked) into `work/python`. The logs in `work/logs` leave out the numbers that identify the phone.
+
+The window looks and works like [Skeuse Manager](https://github.com/KiwiOnGit/SkeuseManager), on which it is based. It was tested with a
+simulated phone only. The rest of this page is for the terminal, and explains what the window does.
+
 ## 1. Make the files (no phone needed)
 
     git clone -b iphone5s-fixes <address of this repository> skeuse-5s
@@ -48,7 +62,8 @@ Phone in DFU mode, then:
 
     python3 tools/install_5s.py boot
 
-It says when to unplug and replug the cable. A lot of text on the phone is normal. After about a minute Setup appears.
+It says when to unplug the cable, wait 2 seconds and plug it back in, usually twice. On a Mac the tool that needs it never asks: do it when
+nothing new shows for 15 seconds. A lot of text on the phone is normal. After about a minute Setup appears.
 You need this every time the phone has been off. To restart only the home screen, use the respring in your tweak or in Cydia.
 
 Then connect to Wi-Fi and activate in Setup. **Change the default password** (`alpine`), or anyone on your Wi-Fi can open the phone:

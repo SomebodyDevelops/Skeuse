@@ -65,10 +65,11 @@ finish() {
     echo "==> Done, $((SECONDS - t0)) s after iOS 6 was started"
 }
 pwn() {   # run gaster, show its stages as they come and say clearly when it wants the cable replugged ("script" stops it buffering)
+    [[ "$(uname)" != Darwin ]] || echo "    If nothing new shows for 15 seconds, unplug the cable, wait 2 seconds and plug it back in. Twice is normal."   # gaster itself never says it on a Mac
     if [[ "$(uname)" == Darwin ]]; then timeout 180 script -q /dev/null "$G" pwn </dev/null; else script -qefc "timeout 180 '$G' pwn" /dev/null </dev/null; fi | while IFS= read -r l; do
         l="${l%$'\r'}"
         case "$l" in
-            *[Rr]eplug*) printf '\a\n\033[1;30;43m  >>> REPLUG THE CABLE NOW: unplug and plug it back in, at least 2 times <<<  \033[0m\n\n';;
+            *[Rr]eplug*) printf '\a\n\033[1;30;43m  >>> REPLUG THE CABLE NOW: unplug it, wait 2 seconds, plug it back in. Twice is normal. <<<  \033[0m\n\n';;
             *Stage:*|*Found*) echo "    $l";;
         esac
     done
