@@ -377,8 +377,9 @@ class App(tk.Tk):
         self.parts = tk.Frame(self.card, bg=CARD)
         self.parts.pack(fill="x", padx=22, pady=(14, 2))
         self.replug_box = tk.Frame(self.card, bg=NOTE, pady=10)
-        tk.Label(self.replug_box, text="Unplug the cable, wait 2 seconds, then plug it back in", font=font(15, "bold"), bg=NOTE, fg="#3a2f00").pack()
-        tk.Label(self.replug_box, text="If nothing happens after a few seconds, do it again. Twice is normal.", font=font(11), bg=NOTE, fg="#3a2f00").pack()
+        self.replug_lbls = [tk.Label(self.replug_box, font=font(*f), bg=NOTE, fg="#3a2f00", wraplength=400) for f in ((15, "bold"), (11,))]
+        for l in self.replug_lbls:
+            l.pack()
         self.bar = ttk.Progressbar(self.card, style="Bar.Horizontal.TProgressbar", maximum=100)
         self.bar.pack(fill="x", padx=22, pady=(10, 4))
         self.bar_lbl = label(self.card, "", 11)
@@ -534,10 +535,14 @@ class App(tk.Tk):
             text = f"{text}   {pct}%" if pct < 100 else text
         self.bar_lbl.config(text=text)
 
-    def replug(self, on):
-        self.post(self._replug, on)
+    def replug(self, on, stuck=False):
+        self.post(self._replug, on, stuck)
 
-    def _replug(self, on):
+    def _replug(self, on, stuck=False):
+        for l, text in zip(self.replug_lbls, ("Still nothing? Start over", "Press Stop below. Hold POWER and HOME for 10 seconds to reset the phone, then try again. "
+                                              "If it happens twice, use another USB port.") if stuck else
+                           ("Unplug the cable, wait 2 seconds, then plug it back in", "If nothing happens after a few seconds, do it again. Twice is normal.")):
+            l.config(text=text)
         if on and not self.replug_box.winfo_manager():
             self.replug_box.pack(fill="x", padx=22, pady=(10, 0), before=self.bar)
             self.bell()

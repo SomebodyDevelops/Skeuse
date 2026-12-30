@@ -325,7 +325,8 @@ def overlay_id():
 class Quiet:
     """Says when to replug while gaster works. On Linux it asks for that itself; on a Mac it only waits, so silence counts as asking."""
     def __init__(self, ui):
-        self.ui, self.since, self.shown = ui, 0.0, False
+        self.ui, self.since, self.shown = ui, 0.0, 0.0     # shown: since when
+        self.stuck = False
 
     def line(self, s):
         if re.search(r"Unplug and replug the device now|REPLUG THE CABLE NOW", s):
@@ -337,17 +338,21 @@ class Quiet:
         self.since = time.time()
 
     def end(self):
-        self.since, self.shown = 0.0, False
+        self.since, self.shown, self.stuck = 0.0, 0.0, False
         self.ui.replug(False)
 
     def tick(self, limit=15):
         if self.since and time.time() - self.since > limit:
             self.show()
+        if self.shown and not self.stuck and time.time() - self.shown > 30:   # the phone is gone from USB: seen once on a real one
+            self.stuck = True
+            self.ui.log("(still nothing: the window says how to start over)")
+            self.ui.replug(True, True)
         return False
 
     def show(self):
         if not self.shown:
-            self.shown = True
+            self.shown = time.time()
             self.ui.log("(the window asks to replug the cable)")
             self.ui.replug(True)
 
