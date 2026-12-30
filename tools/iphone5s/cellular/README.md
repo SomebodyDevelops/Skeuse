@@ -1,11 +1,16 @@
 # Phone service on the 5s
 
-`build_iphone5s.sh` builds the parts and `port_rootfs_5s.py --built DIR --cellular` installs them. The service is off until
-`/usr/libexec/skeuse-phone on` and a restart. Tested on one phone, on one network: calls with sound, texts, 3G and LTE data.
+`build_iphone5s.sh` builds the parts and `port_rootfs_5s.py --built DIR --cellular` installs them, switched off. `/usr/libexec/skeuse-phone on`
+and a restart turn the service on. Tested on one phone, on one network: calls with sound, texts, 3G and LTE data.
 
-Not handled by the scripts, because the files are signed for one phone: the modem firmware in
-`/usr/local/standalone/firmware/Baseband/Mav7Mav8` with its `bbticket.der`, from that phone's own restore, and the activation ticket
-(`skeuse_ctticket FILE`, with `ActivationTicket` from the phone's own activation record). Never share these.
+Two things belong to one phone only. Never share them:
+
+- **The modem firmware**: eight files in `/usr/local/standalone/firmware/Baseband/Mav7Mav8`, with `bbticket.der` signed for that phone.
+  `flash_skeuse_5s.sh` reads them from the phone's iOS 12 before it erases it, writes them to `/private/var/skeuse/Baseband` and turns the
+  service on. iOS 12.5 has version 10.80.02, the one that was tested.
+- **The activation ticket**: `skeuse_ctticket auto` takes it from the activation record iOS 6 got, and hands it to the modem. `com.skeuse.ticket`
+  runs it at each start and whenever the record changes, because after a new activation the service refuses texts until it has the ticket.
+  iOS 12's own ticket has another format and is not used. The automatic part was only tested with a stand-in service.
 
 What the 5s needs beyond the SE:
 

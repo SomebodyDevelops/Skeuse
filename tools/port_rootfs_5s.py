@@ -42,7 +42,7 @@ With --built (made by `tools/build_iphone5s.sh <iOS 10 root>`), also:
  13. FairPlay and activation: fairplayd.N41 may run on iPhone6,1, lockdownd gets its entitlements back.
  14. The home screen comes back after a respring (launchd job and sbreload).
  --cellular adds iOS 10's phone service and signs the iOS 6 programs that use it. It stays off until
- `/usr/libexec/skeuse-phone on`, and needs modem firmware and a ticket from the phone's own restore, which are not handled here.
+ `/usr/libexec/skeuse-phone on`. It needs the modem firmware signed for that one phone: flash_skeuse_5s.sh saves it before it erases.
 
 Every step checks what it finds before it changes anything, and may be repeated.
 """
@@ -109,12 +109,13 @@ CLIENTS = {"System/Library/CoreServices/SpringBoard.app/SpringBoard": 2, "Applic
            "System/Library/PrivateFrameworks/ApplePushService.framework/apsd": 1, "usr/libexec/locationd": 1, "usr/libexec/networkd": 1,
            "System/Library/PrivateFrameworks/AssistantServices.framework/assistantd": 1, "usr/libexec/UserEventAgent": 1}
 # files of build_iphone5s.sh that belong to the phone service
-CELL = ("SkeuseCT", "SkeuseSIMPrompt", "skeuse_cc", "skeuse_ct", "skeuse_sim", "skeuse_data", "skeuse-phone", "com.skeuse.data.", "com.skeuse.simready.",
+CELL = ("SkeuseCT", "SkeuseSIMPrompt", "skeuse_cc", "skeuse_ct", "skeuse_sim", "skeuse_data", "skeuse-phone", "com.skeuse.data.", "com.skeuse.simready.", "com.skeuse.ticket.",
         "libSkeuSECC10Shim", "helper10")
 
 
-def entitlements(path):
-    """Read from the signature itself: codesign shows none for a file signed by ldid ("invalid entitlements blob")."""
+def blob(path, want):
+    """One part of a program's signature, or None. ldid -h crashes on Apple's older signatures, and codesign shows no entitlements
+    for a file signed by ldid ("invalid entitlements blob"), so it is read here."""
     with open(path, "rb") as f:
         d = f.read()
     magic = d[:4]
@@ -129,15 +130,26 @@ def entitlements(path):
                 sys.exit(f"{path}: unknown signature format")
             for i in range(struct.unpack_from(">I", d, sig + 8)[0]):
                 kind, at = struct.unpack_from(">II", d, sig + 12 + 8 * i)
-                if kind == 5:
+                if kind == want:
                     m, n = struct.unpack_from(">II", d, sig + at)
-                    if m != 0xFADE7171:
-                        sys.exit(f"{path}: unknown entitlements format")
-                    text = d[sig + at + 8:sig + at + n].rstrip(b"\0")
-                    return plistlib.loads(text) if text.strip() else {}
-            return {}
+                    if m != {0: 0xFADE0C02, 5: 0xFADE7171}[want]:
+                        sys.exit(f"{path}: unknown signature part {m:#x}")
+                    return d[sig + at:sig + at + n]
         off += size
-    return {}
+    return None
+
+
+def entitlements(path):
+    text = (blob(path, 5) or b"")[8:].rstrip(b"\0")
+    return plistlib.loads(text) if text.strip() else {}
+
+
+def identifier_of(path):
+    b = blob(path, 0)
+    if not b:
+        sys.exit(f"{path}: not signed, its identifier is unknown")
+    at = struct.unpack_from(">I", b, 20)[0]
+    return b[at:b.index(b"\0", at)].decode()
 
 
 def sign(path, ent, identifier=None):
@@ -146,12 +158,7 @@ def sign(path, ent, identifier=None):
     ldid = None if shutil.which("codesign") else os.environ.get("LDID") or shutil.which("ldid")
     if ldid is None and not shutil.which("codesign"):
         sys.exit("no codesign and no ldid: set LDID=/path/to/ldid")
-    if identifier is None and ldid:
-        identifier = subprocess.run([ldid, "-h", path], check=True, capture_output=True, text=True).stdout
-        identifier = [x[11:] for x in identifier.splitlines() if x.startswith("Identifier=")][0]
-    elif identifier is None:
-        info = subprocess.run(["codesign", "-d", "-v", path], check=True, capture_output=True, text=True).stderr
-        identifier = [x[11:] for x in info.splitlines() if x.startswith("Identifier=")][0]
+    identifier = identifier or identifier_of(path)
     with tempfile.TemporaryDirectory() as td:
         tmp, e = os.path.join(td, os.path.basename(path)), os.path.join(td, "ent.plist")
         shutil.copyfile(path, tmp)
@@ -436,6 +443,13 @@ class Port5s(P6.Port):
             sign(self.s(cc), plistlib.load(f), "com.apple.coretelephony")
         self.say(f"signed: CommCenter and {len(CLIENTS)} programs that use it")
 
+    def phone(self):
+        """The modem firmware is signed for one phone: flash_skeuse_5s.sh takes it from the phone itself. Until then the service stays off."""
+        if os.path.lexists(self.s(f"{LD}/com.skeuse.commcenter10.plist")):
+            sys.exit("com.skeuse.commcenter10.plist is in the stage: the phone service must be off in an image")
+        self.mkdirs("usr/local/standalone/firmware")
+        self.link("usr/local/standalone/firmware/Baseband", "/private/var/skeuse/Baseband")
+
     def remove(self, rel):
         """Take a file or folder out of the stage and out of the owners table."""
         p = self.s(rel)
@@ -482,6 +496,8 @@ class Port5s(P6.Port):
         self.signatures(cellular)
         self.carriers()
         self.leftovers()
+        if cellular:
+            self.phone()
 
     def run(self, built=None, cellular=False):
         self.capabilities()

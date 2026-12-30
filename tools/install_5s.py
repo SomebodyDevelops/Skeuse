@@ -27,7 +27,7 @@ IPSW1033 = "http://appldnld.apple.com/ios10.3.3/091-23133-20170719-CA8E78E6-6977
 SEP = ("Firmware/all_flash/sep-firmware.n51.RELEASE.im4p", "ee02aa8723a04aa323abdc4fc7d9d24c33907ea2")
 MANIFEST = ("resources/manifest/BuildManifest_iPhone6,1_10.3.3.plist", "ec28cb5939dbade38a94e8e03150389cdd166f57")
 ROOT6, ROOT10 = "048-2939-001.dmg", "058-67191-028.dmg"
-RELEASE = "5s-overlay-1"
+RELEASE = "5s-overlay-2"
 OVERLAY = "skeuse-5s-overlay.tar"
 
 
@@ -135,14 +135,14 @@ def keys(name):
 
 
 def overlay(given):
-    path = given or os.path.join(WORK, OVERLAY)
+    path = given or os.path.join(WORK, RELEASE + ".tar")
     with open(os.path.join(FIVE, "install", "overlay.sha256")) as f:
         want = f.read().split()[0]
     if not given and not os.path.exists(path):
         r = subprocess.run(["git", "-C", REPO, "remote", "get-url", "origin"], capture_output=True, text=True)
         m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(\.git)?$", r.stdout.strip())
         if not m:
-            stop(f"put {OVERLAY} from the release page into {WORK}, or give it with --overlay")
+            stop(f"get {OVERLAY} from the release {RELEASE} and give it with --overlay")
         fetch(f"https://github.com/{m.group(1)}/releases/download/{RELEASE}/{OVERLAY}", path, want)
     elif digest(path) != want:
         stop(f"{path} does not belong to this version of the scripts")
@@ -239,12 +239,13 @@ def main():
     for n, h in (("--ipsw6", "iPhone 5 iOS 6.1.4 (iPhone5,1)"), ("--ipsw10", "iPhone 5s iOS 10.2.1 (iPhone6,1)"), ("--overlay", OVERLAY),
                  ("--legacy", "Legacy iOS Kit folder"), ("--pubkey", "use this SSH public key instead of making one")):
         p.add_argument(n, help=h)
+    p.add_argument("--no-cellular", action="store_true", help="flash: install without calls, texts and mobile data")
     p.add_argument("--keep", action="store_true", help="keep the unpacked Apple files (4 GB)")
     a = p.parse_args()
     if a.what == "build":
         return build(a)
     if a.what == "flash":
-        os.execv("/bin/bash", ["bash", os.path.join(HERE, "flash_skeuse_5s.sh")])
+        os.execv("/bin/bash", ["bash", os.path.join(HERE, "flash_skeuse_5s.sh")] + (["--no-cellular"] if a.no_cellular else []))
     if not os.path.exists(os.path.join(WORK, "boot5s", "boot-ui.sh")):
         stop("no boot files: run install_5s.py build")
     os.environ["LEGACY_DIR"] = legacy(a.legacy)[0]

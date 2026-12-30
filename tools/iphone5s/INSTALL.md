@@ -10,12 +10,15 @@ set up by the installer has not been started yet. If it goes wrong you restore i
   again afterwards, and a locked phone cannot be.
 - **The phone has to be on iOS 12.** With an older or downgraded system, restore iOS 12 first: the installer refuses other partitions.
 - **It is tethered.** After every shutdown or empty battery the phone needs this computer to start again.
-- **No calls, texts or mobile data** with this installer: the phone service needs files made for each phone, which it does not make yet.
+- **Calls, texts and mobile data are the newest part.** They work on one phone, set up by hand. The modem only takes firmware that Apple
+  signed for that same phone, so step 2 copies it from the phone's iOS 12 (50 MB, into `work/modem`) before it erases anything. If your
+  SIM has a PIN, you need it after every start. Emergency calls were never tested: do not make this your only phone.
 - A computer with Linux, or an Intel Mac, about 11 GB of free space, and a USB-A cable (or adapter).
 - [Legacy iOS Kit](https://github.com/LukeZGD/Legacy-iOS-Kit) in `~/Legacy-iOS-Kit`, opened once so that it has set itself up.
 - Python 3.8 or newer and git. On a Mac: `xcode-select --install`. Xcode itself is not needed.
 
 Step 1 was tested completely on Linux, step 2 only against a simulated phone. On macOS only parts were tested.
+That iOS 12's own modem files start the modem is expected (the first phone uses the same version, 10.80.02), but not tried yet.
 
 ## 1. Make the files (no phone needed)
 
@@ -26,15 +29,16 @@ Step 1 was tested completely on Linux, step 2 only against a simulated phone. On
 This downloads iOS 6.1.4 for the iPhone 5 and iOS 10.2.1 for the iPhone 5s from Apple (3.4 GB), checks them and makes `work/flash` and
 `work/boot5s`. If it is interrupted, run it again: it goes on where it stopped. Already have the files? Add `--ipsw6 FILE --ipsw10 FILE`.
 
-`work/` then contains Apple's software and the key to your phone. Do not share it.
+`work/` then contains Apple's software and the key to your phone, and after step 2 its modem files. Do not share it.
 
 ## 2. Install
 
 1. Phone in DFU mode. In Legacy iOS Kit: Useful Utilities, SSH Ramdisk, iOS 12. Wait for its menu and leave it open.
 2. In another terminal: `python3 tools/install_5s.py flash`. The ramdisk's password is `alpine`. Type `ERASE` when it asks.
-   It makes the new partitions and restarts the phone.
+   It first saves the phone's modem files and stops if it cannot, then makes the new partitions and restarts the phone.
+   Only Wi-Fi is enough for you? Add `--no-cellular`, both times.
 3. Put the phone in DFU mode again, start the SSH ramdisk again, and run the same command once more. This time it writes the system
-   (some minutes) and checks it.
+   (some minutes), puts the modem files back and checks everything. Use the same folder on the same computer as the first time.
 
 If it stops with a message, nothing further was written. Do not force it; report the message.
 
@@ -50,7 +54,21 @@ You need this every time the phone has been off. To restart only the home screen
 Then connect to Wi-Fi and activate in Setup. **Change the default password** (`alpine`), or anyone on your Wi-Fi can open the phone:
 over SSH, run `passwd` and `passwd mobile`.
 
+### Calls, texts and mobile data
+
+- The SIM's PIN prompt comes up to a minute after the home screen, which reloads once when the SIM is locked.
+- After you activate the phone, it hands the activation ticket to the modem by itself, within about a minute. `/var/tmp/ticket.log` then says
+  "the modem is activated". Until that is done, texts do not go out.
+- To turn it off or on again, over SSH: `/usr/libexec/skeuse-phone off` (or `on`), then start the phone again.
+- Known problems: a text that cannot be sent is tried three times, a message about an unapproved SIM can appear and go away by itself, and
+  the time zone has to be set by hand.
+
 "Erase All Content and Settings" is disabled, because it would leave the phone unable to start.
+
+## Updating from an earlier version of this installer
+
+`git pull`, then `build` again. A phone that already runs iOS 6 from version 1 has no saved modem files: for calls, restore iOS 12 and install
+again.
 
 ## Back to iOS 12
 
@@ -67,9 +85,9 @@ DFU mode, then restore in Finder or iTunes, or with Legacy iOS Kit. Apple still 
 
     tools/build_iphone5s.sh <iOS 10.2.1 root of the 5s>                     # macOS with Xcode
     tools/overlay.py apply ...                                              # Skeuse's own overlay on iOS 6.1.4 (needs the SE's iOS 10.2.1)
-    tools/port_rootfs_5s.py --stage DIR --ios10 DIR --owners owners.json --built deploy/iphone5s
+    tools/port_rootfs_5s.py --stage DIR --ios10 DIR --owners owners.json --built deploy/iphone5s --cellular
     tools/build_flash_image.py --no-jb --staging DIR --owners owners.json ... --out IMG
     tools/iphone5s/install/overlay5s.py make --root-tar IMG/root.tar --data-tar IMG/data.tar --ios6 DIR --ios10 DIR --out skeuse-5s-overlay.tar
 
 Read `skeuse-5s-overlay.tar.whole.txt` (files stored completely: none may be Apple's), put the overlay's SHA-256 in `install/overlay.sha256`,
-and attach `skeuse-5s-overlay.tar` to a GitHub release named `5s-overlay-1` in the repository people clone.
+and attach `skeuse-5s-overlay.tar` to a GitHub release named `5s-overlay-2` (`RELEASE` in `install_5s.py`) in the repository people clone.
