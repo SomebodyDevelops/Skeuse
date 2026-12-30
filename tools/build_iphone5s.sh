@@ -77,6 +77,7 @@ LD=System/Library/LaunchDaemons; TW=Library/MobileSubstrate/DynamicLibraries
 echo "== system"
 exe32 $D/boot/septool.c usr/libexec/septool $O/skeuse_seploader.ent.plist -I$O -O2 -fbuiltin
 exe32 $O/skeuse_mtwatch.c usr/libexec/skeuse_mtwatch -
+exe32 $O/skeuse_wifiloader.c usr/libexec/skeuse_wifiloader $O/skeuse_wifiloader.ent.plist   # the overlay's own does not know the A7 driver
 dylib32 $D/system/skeuse_noprotect.c usr/lib/libSkeuseNoProtect.dylib "" -O2
 dylib32 $D/system/skeuse_installdhook.c usr/lib/skeuse_installdhook.dylib "" -Os
 dylib32 $D/system/skeuse_lockbot.c usr/lib/skeuse_lockbot.dylib "" -Os

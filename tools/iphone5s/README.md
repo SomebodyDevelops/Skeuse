@@ -1,5 +1,7 @@
 # iPhone 5s (iPhone6,1, N51AP, A7) port: working files
 
+To put it on a phone, see [INSTALL.md](INSTALL.md): `tools/install_5s.py` does everything from Apple's two firmware files.
+
 ## Building a system
 
     tools/build_iphone5s.sh <iOS 10.2.1 root of the 5s>        # -> deploy/iphone5s/root (ours) and deploy/iphone5s/apple (Apple's: never share)
@@ -7,7 +9,7 @@
 
 This needs macOS with Xcode, plus numpy and capstone for Python. The kernel is `tools/port_kernel_n51.py` (from the SE's delta), then
 `tools/port_kernel_n51_ui.py`. The boot is tethered: `boot/build_diskboot.py`, `boot/sepimage.py`, `boot/boot-ui.sh`.
-`boot-ui.sh` runs on Linux and needs `irecovery`, `gaster` and `tsschecker`: from `~/surrealra1n/bin` and `~/Legacy-iOS-Kit` if those
+`boot-ui.sh` runs on Linux and macOS and needs `irecovery`, `gaster` and `tsschecker`: from `~/surrealra1n/bin` and `~/Legacy-iOS-Kit` if those
 exist, else from `PATH`, or set `IRECOVERY`, `GASTER` and `TSSCHECKER`. It also needs the 10.3.3 SEP firmware and BuildManifest for the
 iPhone 5s (`SEP_FIRMWARE`, `BUILD_MANIFEST`; by default the ones Legacy iOS Kit saved). `./boot-ui.sh check` says what is missing.
 

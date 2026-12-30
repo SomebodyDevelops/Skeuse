@@ -92,6 +92,15 @@ INSERT = {"com.apple.mobile.installd": [NOPROTECT, "/usr/lib/skeuse_installdhook
 OSCAR = "usr/standalone/firmware/oscar"
 COLORS = "System/Library/ColorSync/Profiles"
 CARRIERS = "System/Library/Carrier Bundles/iPhone"
+# Files of the iPhone SE's own iOS 10 in the overlay that no 5s part uses: Wi-Fi, NFC, A9 graphics, camera, motion chip.
+SE_ONLY = ("usr/share/firmware/wifi/C-43452__s-A2", "usr/share/firmware/wifi/C-43452__s-A3", "usr/libexec/skeuse_nfcd10",
+           "System/Library/LaunchDaemons/com.skeuse.nfcd10.plist",
+           "System/Library/Extensions/AGXMetalA9.bundle", "System/Library/Extensions/AppleMetalGLRenderer.bundle",
+           "usr/share/firmware/multitouch/N69.mtprops", "usr/share/firmware/multitouch/N69.mtprops.r27bak",
+           "usr/standalone/firmware/aopfw.bundle", "System/Library/MediaCapture/H6ISP/adc-poseidon.bin",
+           *(f"System/Library/MediaCapture/H6ISP/IMX247_setfile_{n}XX.bin" for n in ("9611_01", "9611_03", "9612_01", "9613_01", "9613_03")))
+# iOS 6's "Erase All Content" has a disk name built in that is another partition here: it would leave the phone unable to start.
+ERASER = ("usr/libexec/mobile_obliterator", f"{LD}/com.apple.mobile.obliteration.plist")
 FINE = "com.apple.CommCenter.fine-grained"
 # iOS 6 programs that talk to iOS 10's CommCenter. notify-all: they ask for all events, call sound depends on it.
 CLIENTS = {"System/Library/CoreServices/SpringBoard.app/SpringBoard": 2, "Applications/Preferences.app/Preferences": 2,
@@ -132,9 +141,15 @@ def entitlements(path):
 
 
 def sign(path, ent, identifier=None):
-    """Ad-hoc signature with exactly these entitlements; the identifier is kept unless given."""
+    """Ad-hoc signature with exactly these entitlements; the identifier is kept unless given. Without codesign (Linux) uses ldid."""
     st = os.stat(path)
-    if identifier is None:
+    ldid = None if shutil.which("codesign") else os.environ.get("LDID") or shutil.which("ldid")
+    if ldid is None and not shutil.which("codesign"):
+        sys.exit("no codesign and no ldid: set LDID=/path/to/ldid")
+    if identifier is None and ldid:
+        identifier = subprocess.run([ldid, "-h", path], check=True, capture_output=True, text=True).stdout
+        identifier = [x[11:] for x in identifier.splitlines() if x.startswith("Identifier=")][0]
+    elif identifier is None:
         info = subprocess.run(["codesign", "-d", "-v", path], check=True, capture_output=True, text=True).stderr
         identifier = [x[11:] for x in info.splitlines() if x.startswith("Identifier=")][0]
     with tempfile.TemporaryDirectory() as td:
@@ -145,6 +160,8 @@ def sign(path, ent, identifier=None):
             with open(e, "wb") as f:
                 plistlib.dump(ent, f, sort_keys=False)
             cmd += ["--entitlements", e]
+        if ldid:
+            cmd = [ldid, "-S" + e if ent else "-S", "-I" + identifier]
         subprocess.run(cmd + [tmp], check=True, capture_output=True)
         if entitlements(tmp) != ent:
             sys.exit(f"{path}: entitlements changed while signing")
@@ -154,6 +171,8 @@ def sign(path, ent, identifier=None):
 
 class Port5s(P6.Port):
     def park(self, rel):
+        if os.path.lexists(self.s(f"{PARK}/{os.path.basename(rel)}")) and not os.path.lexists(self.s(rel)):
+            return   # done before
         if not os.path.lexists(self.s(rel)):
             self.warn(f"{rel} missing, nothing to park")
             return
@@ -417,6 +436,23 @@ class Port5s(P6.Port):
             sign(self.s(cc), plistlib.load(f), "com.apple.coretelephony")
         self.say(f"signed: CommCenter and {len(CLIENTS)} programs that use it")
 
+    def remove(self, rel):
+        """Take a file or folder out of the stage and out of the owners table."""
+        p = self.s(rel)
+        if os.path.isdir(p) and not os.path.islink(p):
+            shutil.rmtree(p)
+        elif os.path.lexists(p):
+            os.remove(p)
+        for k in [k for k in self.owners if k == rel or k.startswith(rel + "/")]:
+            del self.owners[k]
+
+    def leftovers(self):
+        for rel in SE_ONLY:
+            self.remove(rel)
+        for rel in ERASER:
+            self.park(rel)
+        self.say(f"removed {len(SE_ONLY)} iPhone SE items; erasing from Settings disabled")
+
     def carriers(self):
         """The 5s's carrier settings instead of the SE's."""
         for d, dirs, files in os.walk(self.s(CARRIERS), topdown=False):
@@ -444,8 +480,8 @@ class Port5s(P6.Port):
         self.apple_files()
         self.jobs()
         self.signatures(cellular)
-        if cellular:
-            self.carriers()
+        self.carriers()
+        self.leftovers()
 
     def run(self, built=None, cellular=False):
         self.capabilities()
