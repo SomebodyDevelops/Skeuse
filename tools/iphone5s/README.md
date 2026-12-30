@@ -7,6 +7,9 @@
 
 This needs macOS with Xcode, plus numpy and capstone for Python. The kernel is `tools/port_kernel_n51.py` (from the SE's delta), then
 `tools/port_kernel_n51_ui.py`. The boot is tethered: `boot/build_diskboot.py`, `boot/sepimage.py`, `boot/boot-ui.sh`.
+`boot-ui.sh` runs on Linux and needs `irecovery`, `gaster` and `tsschecker`: from `~/surrealra1n/bin` and `~/Legacy-iOS-Kit` if those
+exist, else from `PATH`, or set `IRECOVERY`, `GASTER` and `TSSCHECKER`. It also needs the 10.3.3 SEP firmware and BuildManifest for the
+iPhone 5s (`SEP_FIRMWARE`, `BUILD_MANIFEST`; by default the ones Legacy iOS Kit saved). `./boot-ui.sh check` says what is missing.
 
 Working on the one phone tested (2026-12-29): touch, Wi-Fi, sound, GPU, both cameras, video recording and playback, motion, Touch ID service,
 lock sound, app installs, activation, and with `--cellular` calls, texts and LTE. The worker fix (`worker-stacks.md`)

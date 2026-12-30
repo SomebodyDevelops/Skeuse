@@ -10,15 +10,20 @@ set -uo pipefail; umask 077
 PORT="${PORT:-2222}"; proxy=""; trap 'ssh -p "$PORT" -o ControlPath="$here/.ssh-%p" -O exit root@127.0.0.1 2>/dev/null; [[ -z "$proxy" ]] || kill "$proxy" 2>/dev/null' EXIT
 here="$(cd "$(dirname "$0")" && pwd)"; cd "$here"
 S="${SURREALRA1N_DIR:-$HOME/surrealra1n}"; L="${LEGACY_DIR:-$HOME/Legacy-iOS-Kit}"
-IR="$S/bin/irecovery"; G="$S/bin/gaster"; TSS="$L/bin/linux/x86_64/tsschecker"
-FW="$L/saved/iPhone6,1/sep-firmware.n51.RELEASE-14G60.im4p"; BM="$L/saved/iPhone6,1/14G60.plist"
+# Tools: the path in the variable, else the copy in the surrealra1n or Legacy iOS Kit folder, else the one in PATH.
+tool() { if [[ -n "$1" ]]; then echo "$1"; elif [[ -x "$2" ]]; then echo "$2"; else command -v "${2##*/}"; fi; }
+IR="$(tool "${IRECOVERY:-}" "$S/bin/irecovery")"; G="$(tool "${GASTER:-}" "$S/bin/gaster")"
+TSS="$(tool "${TSSCHECKER:-}" "$L/bin/linux/$(uname -m)/tsschecker")"
+FW="${SEP_FIRMWARE:-$L/saved/iPhone6,1/sep-firmware.n51.RELEASE-14G60.im4p}"; BM="${BUILD_MANIFEST:-$L/saved/iPhone6,1/14G60.plist}"
 stop() { echo "STOP: $*" >&2; exit 1; }
 case "${1:-}" in check|boot|finish) ;; *) sed -n '4,9p' "$0" | cut -c3-; exit 2;; esac
 sha256sum --quiet -c SHA256SUMS || stop "the boot files are damaged"
-for f in "$IR" "$G" "$TSS"; do [[ -x "$f" ]] || stop "missing $f"; done
+[[ -f "$IR" && -x "$IR" ]] || stop "no irecovery: install it, or set IRECOVERY=/path/to/irecovery"
+[[ -f "$G" && -x "$G" ]] || stop "no gaster: put it in PATH, or set GASTER=/path/to/gaster"
+[[ -f "$TSS" && -x "$TSS" ]] || stop "no tsschecker: put it in PATH, or set TSSCHECKER=/path/to/tsschecker"
 command -v script >/dev/null || stop "missing the script command"
-echo "ee02aa8723a04aa323abdc4fc7d9d24c33907ea2  $FW" | sha1sum --quiet -c - || stop "security chip firmware"
-[[ -s "$BM" ]] || stop "missing $BM"
+echo "ee02aa8723a04aa323abdc4fc7d9d24c33907ea2  $FW" | sha1sum --quiet -c - || stop "no iPhone 5s 10.3.3 security chip firmware at $FW (or set SEP_FIRMWARE)"
+[[ -s "$BM" ]] || stop "no iPhone 5s 10.3.3 BuildManifest at $BM (or set BUILD_MANIFEST)"
 [[ "$1" != check ]] || { echo "Files and tools are fine. Nothing was sent anywhere."; exit 0; }
 q() { timeout 6 "$IR" -q 2>/dev/null | awk -F': ' -v k="$1" '$1==k{print $2}'; }
 send() { timeout 120 "$IR" "$@" >/dev/null || stop "sending failed: ${*##*/}"; }
