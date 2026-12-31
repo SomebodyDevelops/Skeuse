@@ -83,6 +83,8 @@ dylib32 $D/system/skeuse_installdhook.c usr/lib/skeuse_installdhook.dylib "" -Os
 dylib32 $D/system/skeuse_lockbot.c usr/lib/skeuse_lockbot.dylib "" -Os
 dylib32 $D/system/SkeuseLockSound.c $TW/SkeuseLockSound.dylib "" -Os
 put $D/system/SkeuseLockSound.plist $TW/SkeuseLockSound.plist
+dylib32 $D/system/SkeuseNewApps.c $TW/SkeuseNewApps.dylib "" -Os
+put $D/system/SkeuseNewApps.plist $TW/SkeuseNewApps.plist
 echo "== motion, sound, graphics, camera, video"
 exe32 $D/motion/skeuse_oscarloader.c usr/libexec/skeuse_oscarloader -
 dylib32 $D/audio/skeuse_callaudio.c usr/lib/skeuse_callaudio.dylib "" -Os -mthumb
