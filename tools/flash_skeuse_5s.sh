@@ -209,6 +209,9 @@ chk $D/com.skeuse.commcenter10.plist; chk /mnt2/skeuse/Baseband/Mav7Mav8/bbticke
 echo "phone service: on"
 EOF
 fi
+if [ -s "$IMG/version" ]; then   # tools/iphone5s/install/update5s.py asks for it
+  R "umask 022; [ -d /mnt2/skeuse ] || /bin/mkdir /mnt2/skeuse || exit 1; /bin/cat > /mnt2/skeuse/5s-version" < "$IMG/version"
+fi
 R /bin/sh -s <<'EOF'
 set -e
 /bin/sync

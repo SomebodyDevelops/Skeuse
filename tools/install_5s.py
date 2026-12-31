@@ -6,6 +6,8 @@
 
   install_5s.py build     get Apple's firmware, make the system (work/flash) and the boot files (work/boot5s). No phone needed.
   install_5s.py flash     erase the phone and install it. Run it twice, each time with Legacy iOS Kit's SSH ramdisk menu open.
+  install_5s.py update    bring a phone that runs an earlier version up to this one, with everything on it. Same SSH ramdisk menu.
+  install_5s.py undo      take the last update back.
   install_5s.py boot      start iOS 6. Needed after every shutdown, with the phone in DFU mode.
 
 Both firmware files (3.4 GB) come from Apple's servers and are checked. If you have them already: --ipsw6 FILE --ipsw10 FILE.
@@ -29,6 +31,7 @@ MANIFEST = ("resources/manifest/BuildManifest_iPhone6,1_10.3.3.plist", "ec28cb59
 ROOT6, ROOT10 = "048-2939-001.dmg", "058-67191-028.dmg"
 RELEASE = "5s-overlay-2"
 OVERLAY = "skeuse-5s-overlay.tar"
+UPDATE = "skeuse-5s-update.tar"            # in the same release; from the version before
 
 
 def stop(m):
@@ -134,19 +137,27 @@ def keys(name):
         return dict(re.findall(r"^ \| (\w+) *= *(\S+)", f.read(), re.M))
 
 
-def overlay(given):
-    path = given or os.path.join(WORK, RELEASE + ".tar")
-    with open(os.path.join(FIVE, "install", "overlay.sha256")) as f:
+def asset(given, file, option, sums, name):
+    """A file of this version's release, checked."""
+    path = given or os.path.join(WORK, name)
+    with open(os.path.join(FIVE, "install", sums)) as f:
         want = f.read().split()[0]
     if not given and not os.path.exists(path):
         r = subprocess.run(["git", "-C", REPO, "remote", "get-url", "origin"], capture_output=True, text=True)
         m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(\.git)?$", r.stdout.strip())
         if not m:
-            stop(f"get {OVERLAY} from the release {RELEASE} and give it with --overlay")
-        fetch(f"https://github.com/{m.group(1)}/releases/download/{RELEASE}/{OVERLAY}", path, want)
+            stop(f"get {file} from the release {RELEASE} and give it with {option}")
+        fetch(f"https://github.com/{m.group(1)}/releases/download/{RELEASE}/{file}", path, want)
     elif digest(path) != want:
         stop(f"{path} does not belong to this version of the scripts")
     return path
+
+
+def update(a):
+    if not os.path.exists(os.path.join(FIVE, "install", "update.sha256")):
+        stop(f"there is no update to {RELEASE}: it needs a new install")
+    os.makedirs(WORK, exist_ok=True)
+    return ["apply", "--package", asset(a.package, UPDATE, "--package", "update.sha256", RELEASE + "-update.tar")]
 
 
 def build(a):
@@ -163,7 +174,7 @@ def build(a):
     if shutil.disk_usage(WORK).free < need:
         stop(f"not enough free space: {need / 1e9:.1f} GB more are needed")
     print("== 1/5 files")
-    ov = overlay(a.overlay)
+    ov = asset(a.overlay, OVERLAY, "--overlay", "overlay.sha256", RELEASE + ".tar")
     z6 = zipfile.ZipFile(ipsw(a.ipsw6, IPSW6, "iPhone5,1_6.1.4_10B350_Restore.ipsw"))
     z10 = zipfile.ZipFile(ipsw(a.ipsw10, IPSW10, "iPhone_4.0_64bit_10.2.1_14D27_Restore.ipsw"))
     T = lambda n: os.path.join(tmp, n)
@@ -211,6 +222,9 @@ def build(a):
     run(sys.executable, "-I", os.path.join(FIVE, "install", "overlay5s.py"), "build", "--overlay", ov, "--ios6", T("root6.hfs"), "--ios10", T("root10.dmg"),
         "--out", img, "--pubkey", pub)
 
+    with open(os.path.join(img, "version"), "w") as f:
+        f.write(RELEASE + "\n")
+
     print("== 5/5 boot files", flush=True)
     k = keys("keys_10.2.1_iPhone6,1.txt")
     with open(T("keys.txt"), "w") as f:
@@ -235,8 +249,8 @@ def build(a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=("build", "flash", "boot"))
-    for n, h in (("--ipsw6", "iPhone 5 iOS 6.1.4 (iPhone5,1)"), ("--ipsw10", "iPhone 5s iOS 10.2.1 (iPhone6,1)"), ("--overlay", OVERLAY),
+    p.add_argument("what", choices=("build", "flash", "update", "undo", "boot"))
+    for n, h in (("--ipsw6", "iPhone 5 iOS 6.1.4 (iPhone5,1)"), ("--ipsw10", "iPhone 5s iOS 10.2.1 (iPhone6,1)"), ("--overlay", OVERLAY), ("--package", UPDATE),
                  ("--legacy", "Legacy iOS Kit folder"), ("--pubkey", "use this SSH public key instead of making one")):
         p.add_argument(n, help=h)
     p.add_argument("--no-cellular", action="store_true", help="flash: install without calls, texts and mobile data")
@@ -246,6 +260,9 @@ def main():
         return build(a)
     if a.what == "flash":
         os.execv("/bin/bash", ["bash", os.path.join(HERE, "flash_skeuse_5s.sh")] + (["--no-cellular"] if a.no_cellular else []))
+    if a.what in ("update", "undo"):
+        os.execv(sys.executable, [sys.executable, "-I", os.path.join(FIVE, "install", "update5s.py")] + (update(a) if a.what == "update" else ["undo"]) +
+                 ["--backups", os.path.join(WORK, "updates")])
     if not os.path.exists(os.path.join(WORK, "boot5s", "boot-ui.sh")):
         stop("no boot files: run install_5s.py build")
     shutil.copy2(os.path.join(FIVE, "boot", "boot-ui.sh"), os.path.join(WORK, "boot5s"))   # fixes arrive with git pull, without a new build

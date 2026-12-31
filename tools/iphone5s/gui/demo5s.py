@@ -100,6 +100,21 @@ def flash(run):
     say("Installed. The phone restarts now. Put it in DFU mode and run work/boot5s/boot-ui.sh boot")
 
 
+def update(undo):
+    say("Connecting to the SSH ramdisk on port 6414. Its password is: alpine")
+    ask("root@127.0.0.1's password: ")
+    say("")
+    say("checking the phone's disk...", 2)
+    if undo:
+        say("putting back 3 files, removing 3...", 2)
+    else:
+        say("The phone has 5s-overlay-2. Comparing...", 2)
+        say("Saved the 3 old files on this computer.", 1)
+        say("writing 6 files, removing 0...", 2)
+    say("checking the phone's disk...", 2)
+    say(("The update to 5s-overlay-3 is undone." if undo else "Updated to 5s-overlay-3.") + " The phone restarts now. Put it in DFU mode and start iOS 6 as usual.")
+
+
 def boot():
     say("==> gaster (it will tell you when to replug)", 2)
     say("  >>> REPLUG THE CABLE NOW: unplug it, wait 2 seconds, plug it back in. Twice is normal. <<<  ", 5)
@@ -108,4 +123,4 @@ def boot():
         say("==> " + s, t)
 
 
-{"build": build, "ramdisk": ramdisk, "flash1": lambda: flash(1), "flash2": lambda: flash(2), "boot": boot}[what]()
+{"build": build, "ramdisk": ramdisk, "flash1": lambda: flash(1), "flash2": lambda: flash(2), "boot": boot, "update": lambda: update(False), "undo": lambda: update(True)}[what]()

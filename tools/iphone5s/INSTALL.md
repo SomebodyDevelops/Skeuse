@@ -81,10 +81,25 @@ over SSH, run `passwd` and `passwd mobile`.
 
 "Erase All Content and Settings" is disabled, because it would leave the phone unable to start.
 
-## Updating from an earlier version of this installer
+## Updating
 
-`git pull`. Fixes for starting the phone work right away; for changes to iOS 6 itself, `build` and install again. A phone that already runs iOS 6 from version 1 has no saved modem files: for calls, restore iOS 12 and install
-again.
+`git pull` first. Fixes for starting the phone work right away. When a new version changes iOS 6 itself, the phone can be updated **without
+erasing it**: apps, photos, messages, settings, passwords and the modem files stay. An update is small and needs none of Apple's firmware.
+
+In the window: **Update my phone**. In the terminal:
+
+1. Turn the phone off, DFU mode, then Legacy iOS Kit's SSH ramdisk as in step 2 above. Leave its menu open.
+2. In another terminal: `python3 tools/install_5s.py update`. The ramdisk's password is `alpine`.
+3. DFU mode again, then start iOS 6 as in step 3.
+
+- The files it replaces are saved in `work/updates` first. To go back: `python3 tools/install_5s.py undo`, the same way, on the same computer
+  (in the window: Settings).
+- Tweaks and files that you changed or removed yourself stay as they are, and it lists them.
+- Interrupted? Run the same command again before you start the phone.
+- It works from version `5s-overlay-2`, one version at a time. An older install has to be made again; it also has no saved modem files, so for calls
+  restore iOS 12 first.
+
+**Not used on a real phone yet**: tested only against a pretend one, including interrupted updates and going back.
 
 ## Back to iOS 12
 
@@ -106,5 +121,9 @@ DFU mode, then restore in Finder or iTunes, or with Legacy iOS Kit. Apple still 
     tools/build_flash_image.py --no-jb --staging DIR --owners owners.json ... --out IMG
     tools/iphone5s/install/overlay5s.py make --root-tar IMG/root.tar --data-tar IMG/data.tar --ios6 DIR --ios10 DIR --out skeuse-5s-overlay.tar
 
+    tools/iphone5s/install/update5s.py make --old LAST-OVERLAY --new skeuse-5s-overlay.tar --from 5s-overlay-2 --to 5s-overlay-3 \
+        --ios6 DIR --ios10 DIR --out skeuse-5s-update.tar
+
 Read `skeuse-5s-overlay.tar.whole.txt` (files stored completely: none may be Apple's), put the overlay's SHA-256 in `install/overlay.sha256`,
-and attach `skeuse-5s-overlay.tar` to a GitHub release named `5s-overlay-2` (`RELEASE` in `install_5s.py`) in the repository people clone.
+and attach `skeuse-5s-overlay.tar` to a GitHub release named `5s-overlay-2` (`RELEASE` in `install_5s.py`) in the repository people clone. For updates,
+put the SHA-256 of `skeuse-5s-update.tar` in `install/update.sha256` and attach it to the same release. Without `update.sha256` no update is offered.

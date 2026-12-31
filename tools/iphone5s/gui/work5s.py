@@ -2,7 +2,7 @@
 # Copyright (C) 2026  KiwiOnGit
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Based on Skeuse Manager (github.com/KiwiOnGit/SkeuseManager), GPL-2.0-or-later.
-import json, os, platform, re, select, shlex, shutil, signal, subprocess, sys, tempfile, threading, time
+import glob, json, os, platform, re, select, shlex, shutil, signal, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -25,6 +25,12 @@ STEPS = [
     ("boot", "Start iOS 6", "Once more in DFU mode", [("dfu", "DFU mode"), ("start", "Start it"), ("sep", "Security chip and home screen")]),
 ]
 KEYS = [s[0] for s in STEPS]
+UPDATE = [
+    STEPS[0],
+    ("connect", "Connect the phone", "DFU mode", [("dfu", "DFU mode"), ("ramdisk", "Start the helper system")]),
+    ("update", "Update", "Everything on it stays", [("compare", "Check the phone"), ("save", "Save the old files"), ("write", "Write the new files"), ("verify", "Check the disk")]),
+    STEPS[-1],
+]
 
 
 class Cancelled(Exception):
@@ -204,6 +210,17 @@ class Real:
     def flash(self):
         return [sys.executable, INSTALLER, "flash"] + ([] if self.state.get("cellular", True) else ["--no-cellular"])
 
+    def update(self, undo):
+        return [sys.executable, INSTALLER, "undo" if undo else "update"]
+
+    def can_update(self):
+        """'' or the version that this phone can be brought to."""
+        new = release()
+        return new if update_id() and self.can_boot() == "yes" and not self.state.get("startfiles") and self.state.get("version") != new else ""
+
+    def can_undo(self):
+        return bool(glob.glob(os.path.join(WORK, "updates", "*", "*.tar")))
+
     def boot(self):
         if self.state.get("startfiles"):
             return ["env", "LEGACY_DIR=" + self.kit(), "bash", os.path.join(self.state["startfiles"], "boot-ui.sh"), "boot"]
@@ -280,6 +297,12 @@ class Remote(Real):
     def can_boot(self):
         return "yes"
 
+    def can_update(self):
+        return ""
+
+    def can_undo(self):
+        return False
+
 
 class Demo(Real):
     """A pretend phone: replays what the commands print. Nothing is downloaded, written or sent to a phone."""
@@ -302,6 +325,15 @@ class Demo(Real):
     def boot(self):
         return self.tool("boot")
 
+    def update(self, undo):
+        return self.tool("undo" if undo else "update")
+
+    def can_update(self):
+        return "a newer version" if self.state.get("installed") and not self.state.get("version") else ""
+
+    def can_undo(self):
+        return bool(self.state.get("version"))
+
     def kit(self):
         return "/demo"
 
@@ -321,12 +353,21 @@ class Demo(Real):
         return "yes" if self.state.get("installed") else ""
 
 
-def overlay_id():
+def overlay_id(name="overlay.sha256"):
     try:
-        with open(os.path.join(REPO, "tools", "iphone5s", "install", "overlay.sha256")) as f:
+        with open(os.path.join(REPO, "tools", "iphone5s", "install", name)) as f:
             return f.read().split()[0]
     except (OSError, IndexError):
         return ""
+
+
+def update_id():
+    return overlay_id("update.sha256")
+
+
+def release():
+    with open(INSTALLER) as f:
+        return re.search(r'^RELEASE = "([^"]+)"', f.read(), re.M).group(1)
 
 
 class Quiet:
@@ -366,11 +407,13 @@ class Quiet:
 
 class Pipeline(threading.Thread):
     """Runs the steps. ui: log, step, sub, progress, replug, critical, confirm, message, question, dfu, finished."""
-    def __init__(self, ui, state, back, first=0, only_boot=False):
+    def __init__(self, ui, state, back, first=0, mode="install"):
         super().__init__(daemon=True)
         self.ui, self.state, self.back = ui, state, back
         self.cancel = threading.Event()
-        self.first, self.only_boot = KEYS.index("boot") if only_boot else first, only_boot
+        self.mode, self.only_boot = mode, mode == "boot"      # install, boot, update or undo
+        self.steps = UPDATE if mode in ("update", "undo") else STEPS
+        self.first = KEYS.index("boot") if self.only_boot else first
         self.rd = self.rd_thread = None
         self.ready = False      # said that the phone is prepared
         self.agreed = False     # said yes to erasing in this run
@@ -381,12 +424,12 @@ class Pipeline(threading.Thread):
         result, text = "done", ""
         try:
             i = self.first
-            while i < len(STEPS):
+            while i < len(self.steps):
                 if self.cancel.is_set():
                     raise Cancelled()
                 self.ui.step(i)
                 try:
-                    jump = getattr(self, "do_" + KEYS[i])()
+                    jump = getattr(self, "do_" + self.steps[i][0])()
                 except StepError as e:
                     self.ui.critical(False)
                     self.ui.replug(False)
@@ -394,7 +437,7 @@ class Pipeline(threading.Thread):
                     self.ui.log("FAILED: " + str(e))
                     if not self.ui.confirm("That didn't work", str(e), "Try again", "Stop"):
                         raise Cancelled()
-                    if KEYS[i] in ("erase", "install"):   # these need the helper system again
+                    if self.steps[i][0] in ("erase", "install", "update"):   # these need the helper system again
                         i -= 1
                     continue
                 i = KEYS.index(jump) if jump else i + 1
@@ -499,6 +542,50 @@ class Pipeline(threading.Thread):
             raise Cancelled()
         self.ready = True
         self.connect()
+
+    def do_connect(self):
+        if not self.ready and not self.ui.confirm("Is the phone ready?", "Your apps, photos, messages and settings stay on the phone. Still, back up what you can't lose.\n\n"
+                               "•  It runs iOS 6 from this installer.\n"
+                               "•  Its battery is at least half full.\n"
+                               "•  It is turned off with the slider.\n"
+                               "•  The cable is a good one: the connection must not drop.", "It's ready", "Stop"):
+            raise Cancelled()
+        self.ready = True
+        self.connect()
+
+    def do_update(self):
+        undo = self.mode == "undo"
+        ok = [False]
+
+        def line(s):
+            for text, sub, msg in (("The phone has", "compare", "Comparing the files..."), ("Saved the", "save", "Saved."),
+                                   ("writing ", "write", "Writing..."), ("putting back", "write", "Putting the old files back...")):
+                if s.startswith(text):
+                    self.ui.sub(sub)
+                    self.ui.progress(None, msg)
+                    if sub == "write":
+                        self.ui.critical(True)
+                        self.written = True
+            if s.startswith("checking the phone's disk"):
+                self.ui.sub("verify" if self.written else "compare")
+                self.ui.progress(None, "Checking the disk...")
+            if s.startswith(("Updated to", "This phone already has", "The update to")):
+                ok[0] = True
+
+        def prompt(t):
+            if re.search(r"password:$", t, re.I):
+                self.proc.send("alpine\n")   # the helper system's fixed password, not a secret
+            else:
+                self.ui.log(clean(t))
+        self.written = False
+        self.ui.sub("compare")
+        self.ui.progress(None, "Checking the phone...")
+        rc, out = self.command(self.back.update(undo), line, prompt)
+        self.ui.critical(False)
+        if rc or not ok[0]:
+            self.fail(out, "The last update was not taken back." if undo else "The phone was not updated.")
+        self.state.set("version", None if undo else release())
+        self.stop_ramdisk()
 
     def do_connect2(self):
         self.connect()
@@ -667,6 +754,7 @@ class Pipeline(threading.Thread):
 
     def installed(self):
         self.state.set("installed", True)
+        self.state.set("version", release())
         self.state.set("step", KEYS.index("boot"))
         return "boot"
 

@@ -198,6 +198,7 @@ class App(tk.Tk):
         if self.logo:
             tk.Label(side, image=self.logo, bg=SIDE).pack(anchor="w", padx=28, pady=(28, 0))
         label(side, NAME, 20, SIDE_INK, "bold").pack(fill="x", padx=28, pady=(10, 0))
+        self.steps = W.STEPS
         self.demo_tag = tk.Label(side, text=" DEMO: no phone is touched ", font=font(11, "bold"), bg=NOTE, fg="#3a2f00")
         self.steps_cv = tk.Canvas(side, bg=SIDE, highlightthickness=0, width=310)
         self.steps_cv.pack(fill="both", expand=True, pady=(22, 10))
@@ -226,14 +227,14 @@ class App(tk.Tk):
     def draw_steps(self):
         c, y = self.steps_cv, 8
         c.delete("all")
-        for i, (_, title, desc, _) in enumerate(W.STEPS):
+        for i, (_, title, desc, _) in enumerate(self.steps):
             done, active = i < self.cur, i == self.cur
             col = OK if done else ACCENT if active else SIDE_LINE
             c.create_oval(28, y, 56, y + 28, fill=col if done or active else SIDE, outline=col, width=2)
             c.create_text(42, y + 14, text="✓" if done else str(i + 1), fill="white" if done or active else SIDE_MUTED, font=font(12, "bold"))
             c.create_text(70, y + 6, text=title, anchor="w", fill=SIDE_INK if done or active else SIDE_MUTED, font=font(13, "bold" if active else "normal"))
             c.create_text(70, y + 25, text=desc, anchor="w", fill=SIDE_MUTED, font=font(10))
-            if i < len(W.STEPS) - 1:
+            if i < len(self.steps) - 1:
                 c.create_line(42, y + 32, 42, y + 56, fill=OK if done else SIDE_LINE, width=2)
             y += 64
 
@@ -285,7 +286,7 @@ class App(tk.Tk):
         self.welcome()
 
     def welcome(self):
-        self.cur = -1
+        self.cur, self.steps = -1, W.STEPS
         self.draw_steps()
         self.page("WELCOME", "Put iOS 6 on your iPhone 5s",
                   "Before you start:\n"
@@ -301,7 +302,13 @@ class App(tk.Tk):
         if can:
             f = self.box("iOS 6 is on your phone" if can == "yes" else "Is iOS 6 on your phone already?")
             self.note(f, "Start it here after every shutdown or restart. Nothing is erased. You need internet, because Apple signs the security chip's part each time.")
-            button(f, "Boot my phone", self.boot, "Accent").pack(anchor="w", pady=(10, 0))
+            row = tk.Frame(f, bg=CARD)
+            row.pack(fill="x", pady=(10, 0))
+            button(row, "Boot my phone", self.boot, "Accent").pack(side="left")
+            new = self.back.can_update()
+            if new:
+                button(row, "Update my phone", lambda: self.run_pipe(0, "update")).pack(side="left", padx=10)
+                self.note(f, f"There is an update ({new}). It keeps everything on the phone.")
         elif first:
             f = self.box(f"You stopped before “{W.STEPS[first][1]}”")
             self.note(f, "You can go on from there.")
@@ -328,6 +335,10 @@ class App(tk.Tk):
         for key, name in (("ipsw6", "iPhone 5 firmware, iOS 6.1.4"), ("ipsw10", "iPhone 5s firmware, iOS 10.2.1"), ("kit", "Legacy iOS Kit"), ("startfiles", "Start files")):
             self.chooser(f, key, name, (lambda: filedialog.askopenfilename(parent=self, filetypes=[("Firmware", "*.ipsw"), ("All files", "*")])) if key.startswith("ipsw")
                          else (lambda: filedialog.askdirectory(parent=self)))
+        if self.back.can_undo():
+            f = self.box("Undo the last update")
+            self.note(f, "If something works worse than before. The old files were saved on this computer; everything else on the phone stays.")
+            button(f, "Undo the update", lambda: self.run_pipe(0, "undo")).pack(anchor="w", pady=(8, 0))
         f = self.box("Files")
         self.note(f, "The folder “modem” in there holds files that work on your phone only. Keep it for a later install, and never share it or “boot5s”.")
         row = tk.Frame(f, bg=CARD)
@@ -365,12 +376,12 @@ class App(tk.Tk):
 
     # ------------------------------------------------------------ running
     def start(self, first):
-        self.run_pipe(first, False)
+        self.run_pipe(first, "install")
 
     def boot(self):
-        self.run_pipe(0, True)
+        self.run_pipe(0, "boot")
 
-    def run_pipe(self, first, only_boot):
+    def run_pipe(self, first, mode):
         self.page("", "", "")
         self.card = tk.Frame(self.area, bg=CARD, highlightbackground=LINE, highlightthickness=1)
         self.card.pack(fill="x", pady=(6, 18))
@@ -392,7 +403,8 @@ class App(tk.Tk):
         if not self.back.demo:
             os.makedirs(W.LOGS, exist_ok=True)
             self.logf = open(os.path.join(W.LOGS, datetime.datetime.now().strftime("window-%Y%m%d-%H%M%S.log")), "a", buffering=1, encoding="utf-8")
-        self.pipe = W.Pipeline(self, self.back.state, self.back, first, only_boot)
+        self.pipe = W.Pipeline(self, self.back.state, self.back, first, mode)
+        self.steps = self.pipe.steps
         self.pipe.start()
 
     def busy(self):
@@ -401,7 +413,8 @@ class App(tk.Tk):
     def may_stop(self):
         if not self.busy_writing:
             return True
-        return self.confirm("Stop now?", "The phone is being written. If you stop, it has no working system until you install again.", "Stop anyway", "Keep going", True)
+        return self.confirm("Stop now?", "The phone is being written. If you stop, " + (
+            "run the same thing again before you start it." if self.pipe.mode in ("update", "undo") else "it has no working system until you install again."), "Stop anyway", "Keep going", True)
 
     def stop(self):
         if self.busy() and self.may_stop() and self.busy():
@@ -480,19 +493,21 @@ class App(tk.Tk):
         self.details.see("end")
 
     def step(self, i):
-        self.log(f"--- {W.STEPS[i][1]}")
+        self.log(f"--- {self.pipe.steps[i][1]}")
         self.post(self._step, i)
 
     def _step(self, i):
         self.cur = i
         self.draw_steps()
-        key, title, desc, parts = W.STEPS[i]
-        self.over.config(text="BOOT MY PHONE" if self.pipe.only_boot else f"STEP {i + 1} OF {len(W.STEPS)}")
+        key, title, desc, parts = self.steps[i]
+        self.over.config(text="BOOT MY PHONE" if self.pipe.only_boot else f"STEP {i + 1} OF {len(self.steps)}")
         self.head.config(text=title)
         self.sub_lbl.config(text={
             "prepare": "Checking that this computer has what it takes.",
             "build": "Your computer makes iOS 6 for the 5s from Apple's own files. The phone isn't needed yet.",
             "connect1": "A small helper system starts on the phone. It only runs from memory.",
+            "connect": "A small helper system starts on the phone. It only runs from memory.",
+            "update": "Leave the phone connected and don't close this window.",
             "erase": "First the phone's own modem files are saved. You're asked before anything is erased.",
             "connect2": "The phone has new partitions and no system now, so a dark screen or a cable picture is normal.",
             "install": "Leave the phone connected and don't close this window.",
@@ -592,15 +607,17 @@ class App(tk.Tk):
         if self.logf:
             self.logf.close()
             self.logf = None
-        only_boot, self.pipe = self.pipe.only_boot, None
+        mode, self.pipe = self.pipe.mode, None
         if result != "done":
             self.welcome()
             if result == "failed":
                 self.confirm("Something went wrong", text + "\n\nThe log has the details: Settings, Open logs.", "OK", None)
             return
-        self.cur = len(W.STEPS)
+        self.cur = len(self.steps)
         self.draw_steps()
-        self.page("DONE", "iOS 6 is running", "Unlock the phone and keep going there." if only_boot else "Go through the setup on the phone.")
+        self.page("DONE", "iOS 6 is running", {
+            "install": "Go through the setup on the phone.", "update": "The update is on it. Your things are where they were.",
+            "undo": "The last update is taken back."}.get(mode, "Unlock the phone and keep going there."))
         f = self.box("Good to know")
         cell = "•  Calls and mobile data: enter your SIM's PIN on the phone after each start, if it has one.\n" if self.back.state.get("cellular", True) else ""
         self.note(f, cell + "•  After a shutdown or an empty battery, the phone starts only from here, with “Boot my phone”.\n"
