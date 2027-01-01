@@ -25,24 +25,24 @@
 set -e
 cd "$(dirname "$0")"
 REPO=$(cd ../.. && pwd); IOS10=${IOS10:-$REPO/work/mnt_ios10}; OUT=$PWD/out; mkdir -p "$OUT"
-RELINK="python3 -I $REPO/tools/ondevice/macho64_relink.py"
+relink() { python3 -I "$REPO/tools/ondevice/macho64_relink.py" "$@"; }
 
 # arm64 bridge daemon + CLI (stub .tbd files keep them independent of an SDK)
 ( cd daemon
   xcrun clang -target arm64-apple-ios10.0 -O1 -Wall -Wno-unused-function -c skeuse_touchidd.c -o "$OUT/skeuse_touchidd.o"
   xcrun ld -arch arm64 -platform_version ios 10.0 10.0 -e _main -o "$OUT/skeuse_touchidd" "$OUT/skeuse_touchidd.o" libSystem.tbd libobjc.tbd CoreFoundation.tbd
-  $RELINK "$OUT/skeuse_touchidd" /usr/lib/libSkeuSELog10.dylib
+  relink "$OUT/skeuse_touchidd" /usr/lib/libSkeuSELog10.dylib
   codesign -f -s - --entitlements touchidd.ents "$OUT/skeuse_touchidd"
   xcrun clang -target arm64-apple-ios10.0 -O1 -c tidctl.c -o "$OUT/tidctl.o"
   xcrun ld -arch arm64 -platform_version ios 10.0 10.0 -e _main -o "$OUT/tidctl" "$OUT/tidctl.o" libSystem_ctl.tbd
-  $RELINK "$OUT/tidctl"
+  relink "$OUT/tidctl"
   codesign -f -s - "$OUT/tidctl" )
 
 # iOS 10.2.1 biometrickitd + AppleMesaLib.plugin from the iOS 10 root
 if [ -f "$IOS10/usr/libexec/biometrickitd" ]; then
   codesign -d --entitlements :- "$IOS10/usr/libexec/biometrickitd" > "$OUT/biometrickitd.ents" 2>/dev/null
   cp "$IOS10/usr/libexec/biometrickitd" "$OUT/skeuse_biometrickitd10"
-  $RELINK "$OUT/skeuse_biometrickitd10" /usr/lib/libSkeuSELog10.dylib
+  relink "$OUT/skeuse_biometrickitd10" /usr/lib/libSkeuSELog10.dylib
   codesign -f -s - --entitlements "$OUT/biometrickitd.ents" "$OUT/skeuse_biometrickitd10"
   rm -rf "$OUT/AppleMesaLib.plugin"
   cp -R "$IOS10/System/Library/Extensions/AppleBiometricSensor.kext/PlugIns/AppleMesaLib.plugin" "$OUT/"

@@ -1,0 +1,16 @@
+{{keys
+ | Version               = 10.2.1
+ | Build                 = 14D27
+ | Device                = iPhone6,1
+ | DownloadURL           = http://appldnld.apple.com/ios10.2.1/031-96807-20170112-6155686C-D81D-11E6-BDB8-FB01D55B5B9D/iPhone_4.0_64bit_10.2.1_14D27_Restore.ipsw
+
+ | Model                 = N51AP
+
+ | iBEC                  = iBEC.n51.RELEASE.im4p
+ | iBECIV                = df92023ba7fa380ee3e9a842d2b77df7
+ | iBECKey               = 49325a6b90b40006dd5f820538414ae3bfe7a7d8b43d97ffe5799e22987b91c8
+
+ | iBSS                  = iBSS.n51.RELEASE.im4p
+ | iBSSIV                = a0b3ade4371e959ac17548f79c7cfdb8
+ | iBSSKey               = f971df001d878c46eb2e33b8b1cc9d9ca9e847ac461e6f08a179483d4313be92
+}}

@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Opens the window from Finder. The app must stay in its folder: launch.sh is next to it.
+D=$(cd "$(dirname "$0")/../../.." && pwd)
+[ -f "$D/launch.sh" ] || { osascript -e 'display alert "Skeuse 5s" message "Keep this app inside the Skeuse folder and open it there."'; exit 1; }
+exec /bin/sh "$D/launch.sh" "$@"

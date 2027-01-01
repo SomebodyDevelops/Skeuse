@@ -1,0 +1,20 @@
+#!/bin/sh
+# skeuse-phone on|off|status : iOS 10 phone service (5s modem) or iOS 6's own. Takes effect at the next start.
+# skeuse-phone restart : restart iOS 10's phone service, then reload the home screen once the SIM is known. The PIN is needed again.
+OLD=/System/Library/LaunchDaemons/com.apple.CommCenter.plist
+OLDBAK=/.skeuse_backup/commcenter6/com.apple.CommCenter.plist
+NEW=/System/Library/LaunchDaemons/com.skeuse.commcenter10.plist
+NEWBAK=/.skeuse_backup/commcenter6/com.skeuse.commcenter10.plist
+mkdir -p /.skeuse_backup/commcenter6
+case "$1" in
+on)  [ -s /usr/libexec/skeuse_ccstart.plist ] || exit 1
+     cp -p /usr/libexec/skeuse_ccstart.plist "$NEW" || exit 1
+     [ ! -f "$OLD" ] || mv -f "$OLD" "$OLDBAK" ;;
+off) [ ! -f "$OLDBAK" ] || mv -f "$OLDBAK" "$OLD"
+     [ ! -f "$NEW" ] || mv -f "$NEW" "$NEWBAK" ;;
+restart) JOB=/usr/libexec/skeuse_cc_service.plist
+     [ -f "$NEW" ] && [ ! -f "$OLD" ] || { echo off; exit 1; }
+     launchctl unload "$JOB"; launchctl load "$JOB" && exec /bin/sh /usr/libexec/skeuse_simready.sh ;;
+esac
+if [ -f "$NEW" ] && [ ! -f "$OLD" ]; then echo on; else echo off; fi
+sync

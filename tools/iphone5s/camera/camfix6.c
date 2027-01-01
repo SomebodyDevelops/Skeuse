@@ -31,13 +31,12 @@ static int sw_bgra_to_420(void *src, void *dst) {
     }
     IOSurfaceUnlock(dst, 0, 0); IOSurfaceUnlock(src, 1, 0); return 0;
 }
+/* Always ask the kernel first: with patch_kernelcache_p29.py's fixes the hardware does these resizes in about 10 ms a frame, while the
+   CPU could not keep up and the preview fell further and further behind. The CPU is only the fallback. */
 /* The real entry points take up to ~15 stack words (BlitSurface reads 15), so forward 20 of them rather than the register args only. */
 #define WRAP(n) extern int IOSurfaceAccelerator##n(void *, void *, void *, void *, ...); \
     static int w_##n(void *ac, void *src, void *dst, void *d, unsigned s0, unsigned s1, unsigned s2, unsigned s3, unsigned s4, unsigned s5, unsigned s6, \
                      unsigned s7, unsigned s8, unsigned s9, unsigned s10, unsigned s11, unsigned s12, unsigned s13, unsigned s14, unsigned s15) { \
-        if (src && dst && (IOSurfaceGetWidth(src) != IOSurfaceGetWidth(dst) || IOSurfaceGetHeight(src) != IOSurfaceGetHeight(dst))) { \
-            if (!sw_blit(src, dst, 0)) return 0; \
-        } \
         int r = IOSurfaceAccelerator##n(ac, src, dst, d, s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15); \
         if (r && src && dst && (!sw_bgra_to_420(src, dst) || !sw_blit(src, dst, 0))) r = 0; return r; }
 /* BlitSurface (preview layer path; the iOS 10 kernel has no selector for it either): src is arg 1, dst is the 5th stack word. Scales to the dst size and,
@@ -137,7 +136,7 @@ static int w_BlitSurface(void *ac, void *src, void *a2, void *a3, unsigned s0, u
     int r0 = IOSurfaceAcceleratorBlitSurface(ac, src, a2, a3, s0, s1, s2, s3, dst, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15);
     int r = r0;
     static int lcnt;
-    if (++lcnt <= 12) {
+    if (r0 && ++lcnt <= 12) {
         char dbuf[256] = "(null)";
         if (s11) {
             CFStringRef ds = CFCopyDescription((CFTypeRef)(uintptr_t)s11);
@@ -167,6 +166,17 @@ static int w_BlitSurface(void *ac, void *src, void *a2, void *a3, unsigned s0, u
     }
     return r; }
 WRAP(TransferSurface) WRAP(TransferSurfaceWithSwap)
+/* iOS 6's own H264H4.videoencoder (in the shared cache) also matches the 5s's AppleVXE380Driver and registers first, but the
+   iOS 10.2.1 driver rejects its frames ("asyncReference NULL"), so movies had no video track. Skip its registration: VideoToolbox
+   then uses H264H2.videoencoder, which hands frames to the 64-bit helper. The iPhone SE has another encoder chip, so H264H4 never
+   registers there. */
+extern void *dlsym(void *, const char *);
+static void skip_register(void) {}
+static void *w_dlsym(void *h, const char *n) {
+    if (n && !strcmp(n, "H264H4EncoderRegister")) return (void *)skip_register;
+    return dlsym(h, n);
+}
 __attribute__((used, section("__DATA,__interpose"))) static struct interpose tabts[] = {
+    {(void *)w_dlsym, (void *)dlsym},
     {(void *)w_TransferSurface, (void *)IOSurfaceAcceleratorTransferSurface},
     {(void *)w_BlitSurface, (void *)IOSurfaceAcceleratorBlitSurface}, {(void *)w_TransferSurfaceWithSwap, (void *)IOSurfaceAcceleratorTransferSurfaceWithSwap}};

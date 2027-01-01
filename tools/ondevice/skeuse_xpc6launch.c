@@ -205,6 +205,14 @@ static const char *remap(const char *n) {
     };
     for (unsigned i = 0; n && i < sizeof map / sizeof map[0]; i++)
         if (!strcmp(n, map[i][0])) return map[i][1];
+    /* only where the iOS 10 helper is installed (iPhone 5s, tools/iphone5s/cellular) */
+    static const char *opt[][3] = {
+        { "com.apple.SystemConfiguration.helper", "com.skeuse.schelper10", "/usr/libexec/skeuse_schelper10" },         /* iOS 6's reads entitlements only up to 4 KB */
+        { "com.apple.commcenter.mobile-helper", "com.skeuse.mobilehelper10", "/usr/libexec/skeuse_mobilehelper10" },   /* iOS 6's does not make the carrier bundle links */
+        { "com.apple.commcenter.root-helper", "com.skeuse.roothelper10", "/usr/libexec/skeuse_roothelper10" },         /* iOS 6's does not bring up pdp_ip0 for iOS 10's CommCenter */
+    };
+    for (unsigned i = 0; n && i < sizeof opt / sizeof opt[0]; i++)
+        if (!strcmp(n, opt[i][0]) && !access(opt[i][2], F_OK)) return opt[i][1];
     return n;
 }
 
@@ -230,8 +238,9 @@ static void *self_lookup(void *arg) {
 }
 
 static void *late_reply(void *rp) {
-    if (is_commcenter) usleep(50000);
-    else sleep(2);
+    /* fast during startup; after that a service that is still missing never comes (IDS asked 48 times a second) */
+    static unsigned late; if (is_commcenter && __sync_add_and_fetch(&late, 1) < 600) usleep(50000);
+    else sleep(5);
     reply((mach_port_t)(uintptr_t)rp, 3, 0, 0);
     return 0;
 }
@@ -290,6 +299,10 @@ static void *proxy_thread(void *arg) {
 
 static pid_t g_child;
 static void fwd(int sig) { if (g_child > 0) kill(g_child, sig); }  /* launchd stops the job: stop the child too */
+/* If the child ignores that (CommCenter spins once its services are gone), end it before launchd's 20 s limit:
+ * launchd would kill only this parent, and the orphan could hold up a shutdown. */
+static void hard(int sig) { (void)sig; if (g_child > 0) kill(g_child, SIGKILL); }
+static void stop(int sig) { fwd(sig); alarm(5); }
 
 int main(int argc, char **argv) {
     /* per-daemon containers of iOS 10 children (container10_shim, fairplay10_shim); children run as mobile/root */
@@ -311,7 +324,8 @@ int main(int argc, char **argv) {
         _exit(127);
     }
     g_child = pid;
-    signal(SIGTERM, fwd);
+    signal(SIGALRM, hard);
+    signal(SIGTERM, stop);
     signal(SIGINT, fwd);
     signal(SIGHUP, fwd);
     task_set_special_port(mach_task_self(), TASK_BOOTSTRAP_PORT, real);
